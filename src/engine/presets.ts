@@ -5,6 +5,8 @@ import type {
   GeometerDocument,
   GlobeParams,
   MeshParams,
+  SigilParams,
+  TrailParams,
 } from '../types';
 
 export function createDefaultDrafts(): GeneratorDraftMap {
@@ -83,6 +85,26 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       warp: 0.32,
       stampFrame: true,
       accentBand: true,
+    },
+    trail: {
+      spine: 's-curve',
+      shape: 'circle',
+      style: 'stacked',
+      slices: 22,
+      spread: 0.82,
+      taper: 0.18,
+      twist: 48,
+      aspectRatio: 1.0,
+      accentLead: true,
+    },
+    sigil: {
+      mode: 'bauhaus-grid',
+      symmetry: 'quad',
+      gridSize: 3,
+      density: 0.82,
+      roundness: 0.65,
+      gap: 0.08,
+      accentTiles: true,
     },
   };
 }
@@ -342,6 +364,46 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     },
   },
   {
+    id: 'mesh-blob',
+    generator: 'mesh',
+    name: 'ORGANIC BLOB',
+    sub: 'Noise-warped 3D sphere',
+    apply: (doc) => {
+      doc.params.mesh = {
+        surface: 'blob',
+        cols: 32,
+        rows: 22,
+        pitch: 24,
+        yaw: -32,
+        amplitude: 0.72,
+        frequency: 1.5,
+        twist: 0.35,
+        fillMode: 'occluded',
+        accentContour: true,
+      };
+    },
+  },
+  {
+    id: 'mesh-geodesic',
+    generator: 'mesh',
+    name: 'GEODESIC CRYSTAL',
+    sub: 'Subdivided polyhedron',
+    apply: (doc) => {
+      doc.params.mesh = {
+        surface: 'geodesic',
+        cols: 20,
+        rows: 16,
+        pitch: 28,
+        yaw: 18,
+        amplitude: 0.62,
+        frequency: 1.6,
+        twist: 0.65,
+        fillMode: 'occluded',
+        accentContour: true,
+      };
+    },
+  },
+  {
     id: 'mesh-mobius',
     generator: 'mesh',
     name: 'MÖBIUS BAND',
@@ -582,6 +644,44 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     },
   },
   {
+    id: 'vortex-rosette',
+    generator: 'vortex',
+    name: 'GUILLOCHÉ RING',
+    sub: 'Spirograph blade wreath',
+    apply: (doc) => {
+      doc.params.vortex = {
+        mode: 'rosette',
+        sectors: 24,
+        tiers: 10,
+        twist: 58,
+        duty: 0.42,
+        coreRatio: 0.24,
+        warp: 0.2,
+        stampFrame: false,
+        accentBand: true,
+      };
+    },
+  },
+  {
+    id: 'vortex-knot',
+    generator: 'vortex',
+    name: 'TORUS KNOT (3,5)',
+    sub: 'Interlocking weave ring',
+    apply: (doc) => {
+      doc.params.vortex = {
+        mode: 'knot',
+        sectors: 12,
+        tiers: 10,
+        twist: 30,
+        duty: 0.46,
+        coreRatio: 0.2,
+        warp: 0.15,
+        stampFrame: false,
+        accentBand: true,
+      };
+    },
+  },
+  {
     id: 'vortex-emblem',
     generator: 'vortex',
     name: 'INSIGNIA FOUNDRY',
@@ -600,22 +700,151 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
       };
     },
   },
+
+  // TRAIL
   {
-    id: 'vortex-tunnel',
-    generator: 'vortex',
-    name: 'DEEP APERTURE',
-    sub: 'Accelerated checker disc',
+    id: 'trail-sribbon',
+    generator: 'trail',
+    name: 'S-RIBBON STACK',
+    sub: 'Extruded disc cascade',
     apply: (doc) => {
-      doc.params.vortex = {
-        mode: 'spiral-checker',
-        sectors: 32,
-        tiers: 16,
-        twist: -115,
-        duty: 0.52,
-        coreRatio: 0.08,
-        warp: 0.62,
-        stampFrame: false,
-        accentBand: true,
+      doc.params.trail = {
+        spine: 's-curve',
+        shape: 'circle',
+        style: 'stacked',
+        slices: 22,
+        spread: 0.82,
+        taper: 0.18,
+        twist: 48,
+        aspectRatio: 1.0,
+        accentLead: true,
+      };
+    },
+  },
+  {
+    id: 'trail-nautilus',
+    generator: 'trail',
+    name: 'NAUTILUS HORN',
+    sub: 'Tapered spiral shells',
+    apply: (doc) => {
+      doc.params.trail = {
+        spine: 'spiral',
+        shape: 'superellipse',
+        style: 'stacked',
+        slices: 26,
+        spread: 0.78,
+        taper: 0.72,
+        twist: 160,
+        aspectRatio: 1.15,
+        accentLead: true,
+      };
+    },
+  },
+  {
+    id: 'trail-bridge',
+    generator: 'trail',
+    name: 'STEPPED ARCH',
+    sub: 'Zebra square bridge',
+    apply: (doc) => {
+      doc.params.trail = {
+        spine: 'arc',
+        shape: 'square',
+        style: 'alternating',
+        slices: 24,
+        spread: 0.86,
+        taper: 0.25,
+        twist: 36,
+        aspectRatio: 1.0,
+        accentLead: true,
+      };
+    },
+  },
+  {
+    id: 'trail-fan',
+    generator: 'trail',
+    name: 'TWISTED FAN',
+    sub: 'Sculptural card sweep',
+    apply: (doc) => {
+      doc.params.trail = {
+        spine: 'fan',
+        shape: 'pill',
+        style: 'wire',
+        slices: 32,
+        spread: 0.62,
+        taper: 0.1,
+        twist: 155,
+        aspectRatio: 1.65,
+        accentLead: true,
+      };
+    },
+  },
+
+  // SIGIL
+  {
+    id: 'sigil-bauhaus',
+    generator: 'sigil',
+    name: 'BAUHAUS 3×3',
+    sub: 'Quad modular tile mark',
+    apply: (doc) => {
+      doc.params.sigil = {
+        mode: 'bauhaus-grid',
+        symmetry: 'quad',
+        gridSize: 3,
+        density: 0.84,
+        roundness: 0.65,
+        gap: 0.08,
+        accentTiles: true,
+      };
+    },
+  },
+  {
+    id: 'sigil-stamp',
+    generator: 'sigil',
+    name: 'SWISS STAMP',
+    sub: 'Bold negative-space icon',
+    apply: (doc) => {
+      doc.params.sigil = {
+        mode: 'negative-stamp',
+        symmetry: 'quad',
+        gridSize: 4,
+        density: 0.72,
+        roundness: 0.68,
+        gap: 0,
+        accentTiles: true,
+      };
+    },
+  },
+  {
+    id: 'sigil-wave',
+    generator: 'sigil',
+    name: 'WAVE BLOCK',
+    sub: 'Sawtooth & split bars',
+    apply: (doc) => {
+      doc.params.sigil = {
+        mode: 'wave-block',
+        symmetry: 'mirror-x',
+        gridSize: 4,
+        density: 0.66,
+        roundness: 0.35,
+        gap: 0.06,
+        accentTiles: true,
+      };
+    },
+  },
+  {
+    id: 'sigil-cellular',
+    generator: 'sigil',
+    name: 'PIXEL TOTEM',
+    sub: 'Symmetrical glitch block',
+    apply: (doc) => {
+      doc.params.sigil = {
+        mode: 'cellular',
+        symmetry: 'quad',
+        gridSize: 5,
+        density: 0.62,
+        roundness: 0,
+        gap: 0.06,
+        accentTiles: true,
       };
     },
   },
@@ -701,7 +930,7 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
       ticks: mode !== 'interference' || rng.next() < 0.4,
       accentSweep: true,
     };
-  } else {
+  } else if (doc.activeGenerator === 'vortex') {
     doc.params.vortex = {
       mode: doc.params.vortex.mode,
       sectors: rng.pick([12, 16, 20, 24, 32]),
@@ -712,6 +941,31 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
       warp: Math.round(rng.range(-0.35, 0.58) * 100) / 100,
       stampFrame: rng.next() < 0.55,
       accentBand: true,
+    };
+  } else if (doc.activeGenerator === 'trail') {
+    const shapes: TrailParams['shape'][] = ['circle', 'square', 'pill', 'star', 'triangle', 'superellipse'];
+    const styles: TrailParams['style'][] = ['stacked', 'wire', 'alternating'];
+    doc.params.trail = {
+      spine: doc.params.trail.spine,
+      shape: rng.pick(shapes),
+      style: rng.pick(styles),
+      slices: rng.int(14, 34),
+      spread: Math.round(rng.range(0.55, 0.96) * 100) / 100,
+      taper: Math.round(rng.range(-0.45, 0.68) * 100) / 100,
+      twist: rng.int(-150, 180),
+      aspectRatio: Math.round(rng.range(0.65, 1.55) * 100) / 100,
+      accentLead: true,
+    };
+  } else {
+    const syms: SigilParams['symmetry'][] = ['quad', 'mirror-x', 'rotational', 'free'];
+    doc.params.sigil = {
+      mode: doc.params.sigil.mode,
+      symmetry: rng.pick(syms),
+      gridSize: doc.params.sigil.mode === 'cellular' ? rng.int(4, 7) : rng.int(2, 5),
+      density: Math.round(rng.range(0.52, 0.88) * 100) / 100,
+      roundness: Math.round(rng.range(0, 1) * 100) / 100,
+      gap: rng.next() < 0.45 ? 0 : Math.round(rng.range(0.04, 0.14) * 100) / 100,
+      accentTiles: true,
     };
   }
 }

@@ -8,7 +8,9 @@ import {
 import { generateGlobe } from './generators/globe';
 import { generateMesh } from './generators/mesh';
 import { generateRadar } from './generators/radar';
+import { generateSigil } from './generators/sigil';
 import { generateSignal } from './generators/signal';
+import { generateTrail } from './generators/trail';
 import { generateTunnel } from './generators/tunnel';
 import { generateVortex } from './generators/vortex';
 import { escapeXml, f, GeneratorContext, resolvePlateColors } from './math';
@@ -133,6 +135,12 @@ export function buildGeometerSvg(doc: GeometerDocument): BuiltSvgResult {
       break;
     case 'vortex':
       layers = generateVortex(doc.params.vortex, ctx);
+      break;
+    case 'trail':
+      layers = generateTrail(doc.params.trail, ctx);
+      break;
+    case 'sigil':
+      layers = generateSigil(doc.params.sigil, ctx);
       break;
   }
 

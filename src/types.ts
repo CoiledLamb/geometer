@@ -1,6 +1,14 @@
 import type { BenchPaletteId } from 'brutalbench/palettes';
 
-export type GeneratorId = 'globe' | 'tunnel' | 'mesh' | 'signal' | 'radar' | 'vortex';
+export type GeneratorId =
+  | 'globe'
+  | 'tunnel'
+  | 'mesh'
+  | 'signal'
+  | 'radar'
+  | 'vortex'
+  | 'trail'
+  | 'sigil';
 
 export type AspectPresetId = '1:1' | '4:5' | '3:4' | '16:9' | 'A4';
 
@@ -38,7 +46,7 @@ export interface TunnelParams {
 }
 
 export interface MeshParams {
-  surface: 'terrain' | 'ribbon' | 'torus';
+  surface: 'terrain' | 'ribbon' | 'torus' | 'blob' | 'geodesic';
   cols: number;
   rows: number;
   pitch: number;
@@ -76,7 +84,7 @@ export interface RadarParams {
 }
 
 export interface VortexParams {
-  mode: 'spiral-checker' | 'starburst' | 'emblem';
+  mode: 'spiral-checker' | 'starburst' | 'emblem' | 'rosette' | 'knot';
   sectors: number;
   tiers: number;
   twist: number;
@@ -87,6 +95,28 @@ export interface VortexParams {
   accentBand: boolean;
 }
 
+export interface TrailParams {
+  spine: 's-curve' | 'arc' | 'spiral' | 'loop' | 'fan';
+  shape: 'circle' | 'square' | 'pill' | 'star' | 'triangle' | 'superellipse';
+  style: 'stacked' | 'wire' | 'alternating';
+  slices: number;
+  spread: number;
+  taper: number;
+  twist: number;
+  aspectRatio: number;
+  accentLead: boolean;
+}
+
+export interface SigilParams {
+  mode: 'bauhaus-grid' | 'negative-stamp' | 'wave-block' | 'cellular';
+  symmetry: 'quad' | 'mirror-x' | 'rotational' | 'free';
+  gridSize: number;
+  density: number;
+  roundness: number;
+  gap: number;
+  accentTiles: boolean;
+}
+
 export interface GeneratorDraftMap {
   globe: GlobeParams;
   tunnel: TunnelParams;
@@ -94,6 +124,8 @@ export interface GeneratorDraftMap {
   signal: SignalParams;
   radar: RadarParams;
   vortex: VortexParams;
+  trail: TrailParams;
+  sigil: SigilParams;
 }
 
 export interface GeometerDocument {
@@ -159,9 +191,11 @@ export interface GeneratorMeta {
 
 export const GENERATOR_LIST: GeneratorMeta[] = [
   { id: 'globe', code: '01', label: 'GLOBE', summary: 'Wireframe globes, projections & orbital reticles' },
-  { id: 'tunnel', code: '02', label: 'TUNNEL', summary: '1-pt perspective chambers & gravity funnels' },
-  { id: 'mesh', code: '03', label: 'MESH', summary: 'Warped terrain grids, twisted ribbons & toroids' },
+  { id: 'tunnel', code: '02', label: 'TUNNEL', summary: '1-pt perspective chambers & 3D gravity wells' },
+  { id: 'mesh', code: '03', label: 'MESH', summary: 'Terrain grids, organic blobs, geodesics & toroids' },
   { id: 'signal', code: '04', label: 'SIGNAL', summary: 'Harmonic oscilloscopes, spectra & wavefields' },
   { id: 'radar', code: '05', label: 'RADAR', summary: 'Polar coordinate charts, reticles & moiré rings' },
-  { id: 'vortex', code: '06', label: 'VORTEX', summary: 'Op-art spiral vortices, starbursts & stamps' },
+  { id: 'vortex', code: '06', label: 'VORTEX', summary: 'Op-art spirals, rosettes, knots & emblems' },
+  { id: 'trail', code: '07', label: 'TRAIL', summary: 'Stacked slice extrusions & spine-blend ribbons' },
+  { id: 'sigil', code: '08', label: 'SIGIL', summary: 'Swiss/Bauhaus modular marks & cellular pixel badges' },
 ];

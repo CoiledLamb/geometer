@@ -88,7 +88,7 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
   const accent: string[] = [];
   const reticle: string[] = [];
 
-  const { cx, cy, radius, strokeWidth: sw, colors, seed } = ctx;
+  const { width, height, cx, cy, radius, strokeWidth: sw, colors, seed } = ctx;
   const rng = new PRNG(`vortex:${seed}`);
   const sectors = Math.max(4, Math.round(params.sectors));
   const tiers = Math.max(2, Math.round(params.tiers));
@@ -141,14 +141,7 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       addStampBorder(reticle, cx, cy, rMax, sw, colors.ink, colors.spot, params.accentBand);
     }
 
-    return {
-      defs,
-      grid,
-      primary,
-      accent,
-      reticle,
-      metaLabel: `VORTEX ${sectors}×${tiers}`,
-    };
+    return { defs, grid, primary, accent, reticle, metaLabel: `VORTEX ${sectors}×${tiers}` };
   }
 
   if (params.mode === 'starburst') {
@@ -202,17 +195,200 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       addStampBorder(reticle, cx, cy, rMax, sw, colors.ink, colors.spot, params.accentBand);
     }
 
-    return {
-      defs,
-      grid,
-      primary,
-      accent,
-      reticle,
-      metaLabel: `STARBURST ${sectors} RAYS`,
-    };
+    return { defs, grid, primary, accent, reticle, metaLabel: `STARBURST ${sectors} RAYS` };
   }
 
-  // MODULAR BRUTALIST EMBLEM FOUNDRY (4 architectural stamp archetypes driven by seed + params)
+  if (params.mode === 'rosette') {
+    // GUILLOCHÉ ROSETTE / SPIROGRAPH / TWISTED KINETIC BLADE RING
+    const subStyle = rng.int(0, 2);
+    if (subStyle === 0) {
+      // Spirograph orbital ellipse wreath (Orange/White R3C6, R5C7)
+      const loops = Math.max(6, sectors);
+      const orbitR = lerp(rCore, rMax * 0.52, 0.5);
+      const rxE = rMax - orbitR;
+      const ryE = rxE * Math.max(0.16, params.duty);
+      for (let i = 0; i < loops; i++) {
+        const a = (i / loops) * Math.PI * 2;
+        const ex = cx + Math.cos(a) * orbitR;
+        const ey = cy + Math.sin(a) * orbitR;
+        const rotDeg = (a / DEG) + params.twist * 0.5;
+        const isSpot = params.accentBand && i % Math.max(3, Math.round(loops / 4)) === 0;
+        (isSpot ? accent : primary).push(
+          `<ellipse cx="${f(ex)}" cy="${f(ey)}" rx="${f(rxE)}" ry="${f(
+            ryE
+          )}" transform="rotate(${f(rotDeg)} ${f(ex)} ${f(ey)})" fill="none" stroke="${
+            isSpot ? colors.spot : colors.ink
+          }" stroke-width="${f(sw * (isSpot ? 1.25 : 0.85))}"/>`
+        );
+      }
+    } else if (subStyle === 1) {
+      // Twisted Kinetic Turbine Blades (Orange/White R1C5, R2C2, R4C4, Yellow #2 R1C3)
+      const blades = Math.max(8, sectors);
+      const stepA = (Math.PI * 2) / blades;
+      const bladeSpan = stepA * Math.max(0.25, Math.min(0.85, params.duty));
+      for (let b = 0; b < blades; b++) {
+        const a0 = b * stepA;
+        const steps = 14;
+        const edgeA: Vec2[] = [];
+        const edgeB: Vec2[] = [];
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const r = lerp(rCore, rMax, Math.pow(t, exp));
+          const bend = twistRad * Math.pow(t, 1.35) + Math.sin(t * Math.PI * 2) * params.warp * 0.28;
+          const taper = lerp(0.55, 1.0, Math.sin(t * Math.PI));
+          edgeA.push({ x: cx + Math.cos(a0 + bend) * r, y: cy + Math.sin(a0 + bend) * r });
+          edgeB.unshift({
+            x: cx + Math.cos(a0 + bend + bladeSpan * taper) * r,
+            y: cy + Math.sin(a0 + bend + bladeSpan * taper) * r,
+          });
+        }
+        const isSpot = params.accentBand && b % Math.max(2, Math.round(blades / 4)) === 0;
+        (isSpot ? accent : primary).push(
+          `<path d="${polylineToD([...edgeA, ...edgeB], true)}" fill="${
+            isSpot ? colors.spot : colors.ink
+          }"/>`
+        );
+      }
+    } else {
+      // Concentric Guilloché Rose-Curve Shells (hypotrochoid harmonic shells)
+      const petals = Math.max(3, Math.round(sectors * 0.5));
+      const shells = Math.max(3, Math.min(18, tiers));
+      const steps = 260;
+      for (let sh = 0; sh < shells; sh++) {
+        const u = sh / Math.max(1, shells - 1);
+        const rBase = lerp(rCore + rMax * 0.2, rMax * 0.82, u);
+        const lobeAmp = (rMax - rCore) * 0.22 * params.duty * (0.45 + 0.55 * u);
+        const phase = twistRad * u * 0.6;
+        const pts: Vec2[] = [];
+        for (let i = 0; i <= steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          const r = rBase + Math.cos(a * petals + phase) * lobeAmp;
+          pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+        }
+        const isSpot = params.accentBand && sh === Math.floor(shells * 0.5);
+        (isSpot ? accent : primary).push(
+          `<path d="${polylineToD(pts, true)}" fill="none" stroke="${
+            isSpot ? colors.spot : colors.ink
+          }" stroke-width="${f(sw * (isSpot ? 1.55 : 0.85))}"/>`
+        );
+      }
+    }
+
+    if (params.stampFrame) {
+      addStampBorder(reticle, cx, cy, rMax, sw, colors.ink, colors.spot, params.accentBand);
+    }
+
+    return { defs, grid, primary, accent, reticle, metaLabel: `ROSETTE ${sectors}×${tiers}` };
+  }
+
+  if (params.mode === 'knot') {
+    // INTERLOCKING (p, q) TORUS KNOT WEAVE (Orange/White R2C5, R2C6, R3C3, R5C1)
+    const p = Math.max(2, Math.min(9, Math.round(sectors / 4)));
+    let q = Math.max(3, Math.min(11, Math.round(tiers / 2)));
+    if (p === q) q += 1;
+
+    const totalSegs = 220;
+    const ribbonW = Math.max(sw * 4.5, rMax * (0.055 + params.duty * 0.08));
+    const haloW = ribbonW + sw * 4.2;
+    const R = rMax * 0.56;
+    const rTube = rMax * (0.28 + Math.abs(params.warp) * 0.12);
+
+    const knotPt = (t: number): { x: number; y: number; z: number } => {
+      const a = p * t + twistRad * 0.5;
+      const b = q * t;
+      const rad = R + rTube * Math.cos(b);
+      return {
+        x: cx + rad * Math.cos(a),
+        y: cy + rad * Math.sin(a),
+        z: Math.sin(b),
+      };
+    };
+
+    interface KnotChunk {
+      z: number;
+      d: string;
+      idx: number;
+    }
+
+    const chunks: KnotChunk[] = [];
+    const stride = 2;
+    for (let i = 0; i < totalSegs; i += stride) {
+      const pts: Vec2[] = [];
+      let zSum = 0;
+      const count = stride + 2;
+      for (let k = 0; k < count; k++) {
+        const t = ((i + k) / totalSegs) * Math.PI * 2;
+        const pt = knotPt(t);
+        pts.push({ x: pt.x, y: pt.y });
+        zSum += pt.z;
+      }
+      chunks.push({
+        z: zSum / count,
+        d: polylineToD(pts),
+        idx: i,
+      });
+    }
+    chunks.sort((a, b) => a.z - b.z);
+
+    if (colors.paper !== null) {
+      // Opaque paper ground: crisp casing halo + ink ribbon + inner double-line core
+      const paperBack = colors.paper;
+      for (const ch of chunks) {
+        primary.push(
+          `<path d="${ch.d}" fill="none" stroke="${paperBack}" stroke-width="${f(
+            haloW
+          )}" stroke-linecap="butt" stroke-linejoin="round"/>`,
+          `<path d="${ch.d}" fill="none" stroke="${colors.ink}" stroke-width="${f(
+            ribbonW
+          )}" stroke-linecap="round" stroke-linejoin="round"/>`,
+          `<path d="${ch.d}" fill="none" stroke="${
+            params.accentBand && ch.z > 0.35 ? colors.spot : paperBack
+          }" stroke-width="${f(Math.max(1.2, ribbonW - sw * 2.4))}" stroke-linecap="round" stroke-linejoin="round"/>`
+        );
+      }
+    } else {
+      // Alpha ground: split depth-sorted chunks into 8 bands with SVG <mask> knockouts!
+      const bandCount = 8;
+      const bands: KnotChunk[][] = Array.from({ length: bandCount }, () => []);
+      for (let i = 0; i < chunks.length; i++) {
+        const b = Math.min(bandCount - 1, Math.floor((i / chunks.length) * bandCount));
+        bands[b].push(chunks[i]);
+      }
+      const bandHaloPaths = bands.map((band) => band.map((ch) => ch.d).join(' '));
+      for (let b = 0; b < bandCount; b++) {
+        const band = bands[b];
+        if (!band.length) continue;
+        const ribbonSvg = band
+          .map(
+            (ch) =>
+              `<path d="${ch.d}" fill="none" stroke="${
+                params.accentBand && ch.z > 0.35 ? colors.spot : colors.ink
+              }" stroke-width="${f(ribbonW * 0.78)}" stroke-linecap="round" stroke-linejoin="round"/>`
+          )
+          .join('');
+        if (b < bandCount - 1) {
+          const maskId = `geo-knot-occ-${b}`;
+          const nearer = bandHaloPaths.slice(b + 1).filter(Boolean).join(' ');
+          defs.push(
+            `<mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${width}" height="${height}" fill="white"/><path d="${nearer}" fill="none" stroke="black" stroke-width="${f(
+              haloW
+            )}" stroke-linecap="round" stroke-linejoin="round"/></mask>`
+          );
+          primary.push(`<g mask="url(#${maskId})">${ribbonSvg}</g>`);
+        } else {
+          primary.push(`<g>${ribbonSvg}</g>`);
+        }
+      }
+    }
+
+    if (params.stampFrame) {
+      addStampBorder(reticle, cx, cy, rMax, sw, colors.ink, colors.spot, params.accentBand);
+    }
+
+    return { defs, grid, primary, accent, reticle, metaLabel: `TORUS KNOT (${p},${q})` };
+  }
+
+  // MODULAR BRUTALIST EMBLEM FOUNDRY (4 architectural stamp archetypes)
   const sym = Math.max(3, Math.min(12, Math.round(sectors / 2)));
   const stepA = (Math.PI * 2) / sym;
   const rotOff = twistRad * 0.5;
@@ -220,13 +396,10 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
   const archNames = ['ECLIPSE STAMP', 'TURRET SEAL', 'HATCHED BADGE', 'MONOLITH RING'];
 
   if (archetype === 0) {
-    // SPLIT-DISC ECLIPSE & SWISS CROSSBARS
     const outerR = rMax * 0.96;
     const midR = lerp(rCore, outerR, 0.58);
     const a0 = rotOff - Math.PI * 0.5;
     const a1 = a0 + Math.PI;
-
-    // Bold half-disc eclipse silhouette
     const sx = cx + Math.cos(a0) * outerR;
     const sy = cy + Math.sin(a0) * outerR;
     const ex = cx + Math.cos(a1) * outerR;
@@ -243,13 +416,12 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       }" stroke-width="${f(sw * 1.4)}"/>`
     );
 
-    // Opposite-side Swiss structural bars
     const barCount = Math.max(3, Math.min(8, Math.round(tiers * 0.45)));
     for (let i = 0; i < barCount; i++) {
       const u = (i + 0.5) / barCount;
       const barY = lerp(cy - midR * 0.82, cy + midR * 0.82, u);
       const chord = Math.sqrt(Math.max(0, midR * midR - Math.pow(barY - cy, 2)));
-      const barH = Math.max(sw * 1.6, (midR * 1.35 / barCount) * params.duty);
+      const barH = Math.max(sw * 1.6, ((midR * 1.35) / barCount) * params.duty);
       const xStart = cx - chord;
       const wBar = chord * 0.92;
       const isSpot = params.accentBand && i === Math.floor(barCount * 0.5);
@@ -260,7 +432,6 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       );
     }
 
-    // Precision crosshair & offset spot eclipse disc
     const offX = cx + Math.cos(rotOff) * rCore * 1.1;
     const offY = cy + Math.sin(rotOff) * rCore * 1.1;
     accent.push(
@@ -274,13 +445,21 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       }" stroke-width="${f(sw * 1.1)}"/>`
     );
   } else if (archetype === 2) {
-    // DIAGONAL-HATCHED QUADRANT STAMP (true vector hatch clipped to alternating sectors!)
     const hatchId = `geo-emblem-hatch-${seed.replace(/[^a-z0-9]/gi, '')}`;
     const hatchSectors: string[] = [];
     for (let s = 0; s < sym; s++) {
       const aMid = rotOff + s * stepA;
       const halfSpan = stepA * 0.45 * params.duty;
-      const d = annularSectorD(cx, cy, rCore, rMax * 0.92, aMid - halfSpan, aMid + halfSpan, aMid - halfSpan, aMid + halfSpan);
+      const d = annularSectorD(
+        cx,
+        cy,
+        rCore,
+        rMax * 0.92,
+        aMid - halfSpan,
+        aMid + halfSpan,
+        aMid - halfSpan,
+        aMid + halfSpan
+      );
       if (s % 2 === 0) {
         hatchSectors.push(`<path d="${d}"/>`);
         primary.push(`<path d="${d}" fill="none" stroke="${colors.ink}" stroke-width="${f(sw * 1.5)}"/>`);
@@ -313,11 +492,10 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       }" stroke-width="${f(sw * 1.7)}"/>`
     );
   } else if (archetype === 3) {
-    // CONSTRUCTIVIST MONOLITH RING (heavy counterweight arcs + alignment crosshairs)
     const bandCount = Math.max(3, Math.min(6, Math.round(tiers * 0.4)));
     for (let b = 0; b < bandCount; b++) {
       const r0 = lerp(Math.max(rCore, rMax * 0.2), rMax * 0.88, b / bandCount);
-      const r1 = r0 + (rMax * 0.58 / bandCount) * params.duty;
+      const r1 = r0 + ((rMax * 0.58) / bandCount) * params.duty;
       const aStart = rotOff + rng.range(0, Math.PI * 2);
       const span = Math.PI * (0.45 + rng.next() * 0.95);
       const d = annularSectorD(cx, cy, r0, r1, aStart, aStart + span, aStart, aStart + span);
@@ -329,7 +507,6 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
         }" stroke-width="${f(sw * 0.65)}" stroke-dasharray="4 6" opacity="0.65"/>`
       );
     }
-    // Diagonal alignment bar + registration pip
     const barA = rotOff + Math.PI * 0.25;
     const bx = Math.cos(barA) * rMax * 1.04;
     const by = Math.sin(barA) * rMax * 1.04;
@@ -347,7 +524,6 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       }" stroke-width="${f(sw * 1.5)}"/>`
     );
   } else {
-    // INTERLOCKING TURRET / CHAMFERED GEOMETRIC SEAL
     const outerPoly: Vec2[] = [];
     for (let i = 0; i < sym; i++) {
       const a = rotOff + i * stepA;
@@ -420,12 +596,5 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
     addStampBorder(reticle, cx, cy, rMax, sw, colors.ink, colors.spot, params.accentBand);
   }
 
-  return {
-    defs,
-    grid,
-    primary,
-    accent,
-    reticle,
-    metaLabel: `${archNames[archetype]} ${sym}-FOLD`,
-  };
+  return { defs, grid, primary, accent, reticle, metaLabel: `${archNames[archetype]} ${sym}-FOLD` };
 }

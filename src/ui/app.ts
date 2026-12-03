@@ -248,6 +248,8 @@ export class GeometerApp {
           signal: { ...drafts.signal, ...(parsed.params.signal ?? {}) },
           radar: { ...drafts.radar, ...(parsed.params.radar ?? {}) },
           vortex: { ...drafts.vortex, ...(parsed.params.vortex ?? {}) },
+          trail: { ...drafts.trail, ...(parsed.params.trail ?? {}) },
+          sigil: { ...drafts.sigil, ...(parsed.params.sigil ?? {}) },
         },
       };
     } catch {
@@ -493,7 +495,9 @@ export class GeometerApp {
     if (g === 'mesh') return { mode: 'orbit', label: 'DRAG TO ORBIT · SPACE PAN' };
     if (g === 'radar') return { mode: 'point', label: 'DRAG SWEEP / TARGET · SPACE PAN' };
     if (g === 'signal') return { mode: 'scrub', label: 'DRAG TO SCRUB PHASE · SPACE PAN' };
-    return { mode: 'scrub', label: 'DRAG TO SCRUB TWIST · SPACE PAN' };
+    if (g === 'vortex') return { mode: 'scrub', label: 'DRAG TO SCRUB TWIST · SPACE PAN' };
+    if (g === 'trail') return { mode: 'orbit', label: 'DRAG TWIST / SPREAD · SPACE PAN' };
+    return { mode: 'none', label: '[R] SHUFFLE SIGIL · SPACE PAN' };
   }
 
   private initCanvasInteraction(): void {
@@ -563,6 +567,9 @@ export class GeometerApp {
         origA = this.doc.params.signal.phase;
       } else if (g === 'vortex') {
         origA = this.doc.params.vortex.twist;
+      } else if (g === 'trail') {
+        origA = this.doc.params.trail.twist;
+        origB = this.doc.params.trail.spread;
       } else if (g === 'tunnel' || g === 'radar') {
         moved = true;
         applyDirectPoint(ev);
@@ -604,6 +611,13 @@ export class GeometerApp {
         this.doc.params.vortex.twist = next;
         this.syncSliderInPlace('v-twist', next, 0);
         this.renderSvgOnly();
+      } else if (g === 'trail') {
+        const p = this.doc.params.trail;
+        p.twist = Math.round(Math.max(-360, Math.min(360, origA + dx * 0.75)));
+        p.spread = Math.round(Math.max(0.15, Math.min(1.15, origB - dy * 0.0025)) * 100) / 100;
+        this.syncSliderInPlace('tr-twist', p.twist, 0);
+        this.syncSliderInPlace('tr-spread', p.spread, 2);
+        this.renderSvgOnly();
       }
     });
 
@@ -632,7 +646,7 @@ export class GeometerApp {
       } else if (key === '0') {
         ev.preventDefault();
         this.viewport?.fit();
-      } else if (key >= '1' && key <= '6') {
+      } else if (key >= '1' && key <= '8') {
         const target = GENERATOR_LIST[Number(key) - 1];
         if (target) {
           ev.preventDefault();
@@ -752,7 +766,7 @@ export class GeometerApp {
     this.statusLeftEl.innerHTML = `<strong>${genMeta.code} ${genMeta.label}</strong> · ${esc(
       this.lastBuild.metaLabel
     )} · ${this.lastBuild.width}×${this.lastBuild.height}px · ${this.lastBuild.elementCount} VECTORS`;
-    this.statusRightEl.textContent = `${dragHint.label} · [1–6] MODE · [R] SHUFFLE · [0] FIT`;
+    this.statusRightEl.textContent = `${dragHint.label} · [1–8] MODE · [R] SHUFFLE · [0] FIT`;
   }
 
   private renderInspector(): void {
@@ -813,7 +827,9 @@ export class GeometerApp {
     if (id === 'mesh') return this.doc.params.mesh.surface.toUpperCase();
     if (id === 'signal') return this.doc.params.signal.mode.toUpperCase();
     if (id === 'radar') return this.doc.params.radar.mode.toUpperCase();
-    return this.doc.params.vortex.mode.replace('-', ' ').toUpperCase();
+    if (id === 'vortex') return this.doc.params.vortex.mode.replace('-', ' ').toUpperCase();
+    if (id === 'trail') return this.doc.params.trail.spine.toUpperCase();
+    return this.doc.params.sigil.mode.replace('-', ' ').toUpperCase();
   }
 
   private renderPresetStrip(gen: GeneratorId): string {
@@ -903,10 +919,15 @@ export class GeometerApp {
 
     if (id === 'mesh') {
       const p = this.doc.params.mesh;
+      const isGeodesic = p.surface === 'geodesic';
       return `
         <div class="seg-grid">
           <button type="button" class="seg-opt ${p.surface === 'terrain' ? 'active' : ''}" data-mesh-surf="terrain">TERRAIN</button>
-          <button type="button" class="seg-opt ${p.surface === 'ribbon' ? 'active' : ''}" data-mesh-surf="ribbon">RIBBON</button>
+          <button type="button" class="seg-opt ${p.surface === 'blob' ? 'active' : ''}" data-mesh-surf="blob">BLOB</button>
+          <button type="button" class="seg-opt ${p.surface === 'geodesic' ? 'active' : ''}" data-mesh-surf="geodesic">GEODESIC</button>
+        </div>
+        <div class="seg-grid c2">
+          <button type="button" class="seg-opt ${p.surface === 'ribbon' ? 'active' : ''}" data-mesh-surf="ribbon">MÖBIUS RIBBON</button>
           <button type="button" class="seg-opt ${p.surface === 'torus' ? 'active' : ''}" data-mesh-surf="torus">TORUS</button>
         </div>
         <div class="param-top"><span>SURFACE SHADING</span></div>
@@ -915,14 +936,14 @@ export class GeometerApp {
           <button type="button" class="seg-opt ${p.fillMode === 'occluded' ? 'active' : ''}" data-mesh-fill="occluded">OCCLUDED</button>
           <button type="button" class="seg-opt ${p.fillMode === 'checker' ? 'active' : ''}" data-mesh-fill="checker">CHECKER</button>
         </div>
-        ${renderSliderHtml({ id: 'm-cols', label: 'U DIVISIONS', value: p.cols, min: 8, max: 40, hardMin: 4, hardMax: 72, step: 1 })}
-        ${renderSliderHtml({ id: 'm-rows', label: 'V DIVISIONS', value: p.rows, min: 6, max: 36, hardMin: 4, hardMax: 72, step: 1 })}
+        ${renderSliderHtml({ id: 'm-cols', label: isGeodesic ? 'SUBDIVISION' : 'U DIVISIONS', value: p.cols, min: 8, max: 40, hardMin: 4, hardMax: 72, step: 1 })}
+        ${!isGeodesic ? renderSliderHtml({ id: 'm-rows', label: 'V DIVISIONS', value: p.rows, min: 6, max: 36, hardMin: 4, hardMax: 72, step: 1 }) : ''}
         ${renderSliderHtml({ id: 'm-pitch', label: 'CAMERA PITCH', value: p.pitch, min: 10, max: 80, hardMin: -85, hardMax: 85, step: 1, unit: '°' })}
         ${renderSliderHtml({ id: 'm-yaw', label: 'CAMERA YAW', value: p.yaw, min: -180, max: 180, hardMin: -360, hardMax: 360, step: 1, unit: '°' })}
-        ${renderSliderHtml({ id: 'm-amp', label: 'DISPLACEMENT', value: p.amplitude, min: 0, max: 1.4, hardMin: 0, hardMax: 2.4, step: 0.02, decimals: 2 })}
+        ${renderSliderHtml({ id: 'm-amp', label: isGeodesic ? 'SPIKE / WARP' : 'DISPLACEMENT', value: p.amplitude, min: 0, max: 1.4, hardMin: 0, hardMax: 2.4, step: 0.02, decimals: 2 })}
         ${renderSliderHtml({ id: 'm-freq', label: 'WAVE FREQUENCY', value: p.frequency, min: 0.5, max: 4.5, hardMin: 0.2, hardMax: 10, step: 0.05, decimals: 2 })}
-        ${renderSliderHtml({ id: 'm-twist', label: p.surface === 'ribbon' ? 'HALF-TURNS' : 'TWIST / PINCH', value: p.twist, min: -2, max: 2, hardMin: -6, hardMax: 6, step: 0.05, decimals: 2 })}
-        ${renderToggleHtml('m-accent', 'SPOT RIDGE / SPINE', p.accentContour)}
+        ${renderSliderHtml({ id: 'm-twist', label: p.surface === 'ribbon' ? 'HALF-TURNS' : p.surface === 'blob' ? 'PINCH / TWIST' : 'TWIST / PINCH', value: p.twist, min: -2, max: 2, hardMin: -6, hardMax: 6, step: 0.05, decimals: 2 })}
+        ${renderToggleHtml('m-accent', isGeodesic ? 'SPOT VERTEX NODES' : 'SPOT RIDGE / SPINE', p.accentContour)}
         ${this.renderPresetStrip('mesh')}
       `;
     }
@@ -969,23 +990,95 @@ export class GeometerApp {
       `;
     }
 
-    // VORTEX
-    const p = this.doc.params.vortex;
+    if (id === 'vortex') {
+      const p = this.doc.params.vortex;
+      const isKnot = p.mode === 'knot';
+      return `
+        <div class="seg-grid">
+          <button type="button" class="seg-opt ${p.mode === 'spiral-checker' ? 'active' : ''}" data-vor-mode="spiral-checker">SPIRAL</button>
+          <button type="button" class="seg-opt ${p.mode === 'starburst' ? 'active' : ''}" data-vor-mode="starburst">STARBURST</button>
+          <button type="button" class="seg-opt ${p.mode === 'rosette' ? 'active' : ''}" data-vor-mode="rosette">ROSETTE</button>
+        </div>
+        <div class="seg-grid c2">
+          <button type="button" class="seg-opt ${p.mode === 'knot' ? 'active' : ''}" data-vor-mode="knot">TORUS KNOT</button>
+          <button type="button" class="seg-opt ${p.mode === 'emblem' ? 'active' : ''}" data-vor-mode="emblem">EMBLEM STAMP</button>
+        </div>
+        ${renderSliderHtml({ id: 'v-sectors', label: isKnot ? 'KNOT LOBES (P)' : p.mode === 'emblem' ? 'SYMMETRY ORDER' : 'RADIAL SECTORS', value: p.sectors, min: 6, max: 48, hardMin: 4, hardMax: 96, step: 2 })}
+        ${renderSliderHtml({ id: 'v-tiers', label: isKnot ? 'WEAVE CROSSINGS (Q)' : 'CONCENTRIC TIERS', value: p.tiers, min: 4, max: 24, hardMin: 2, hardMax: 48, step: 1 })}
+        ${renderSliderHtml({ id: 'v-twist', label: isKnot ? 'KNOT ROTATION' : 'SPIRAL TWIST', value: p.twist, min: -180, max: 180, hardMin: -540, hardMax: 540, step: 1, unit: '°' })}
+        ${renderSliderHtml({ id: 'v-duty', label: isKnot ? 'RIBBON WIDTH' : 'FILL DUTY / TAPER', value: p.duty, min: 0.15, max: 0.85, hardMin: 0.05, hardMax: 0.98, step: 0.01, decimals: 2 })}
+        ${!isKnot ? renderSliderHtml({ id: 'v-core', label: 'CORE APERTURE', value: p.coreRatio, min: 0.02, max: 0.52, hardMin: 0.01, hardMax: 0.75, step: 0.01, decimals: 2 }) : ''}
+        ${renderSliderHtml({ id: 'v-warp', label: isKnot ? 'TUBE DEPTH' : 'RADIAL ACCEL', value: p.warp, min: -0.8, max: 0.9, hardMin: -1.6, hardMax: 1.6, step: 0.02, decimals: 2 })}
+        ${renderToggleHtml('v-frame', 'STAMP REGISTRATION BORDER', p.stampFrame)}
+        ${renderToggleHtml('v-accent', 'SPOT ACCENT BAND', p.accentBand)}
+        ${this.renderPresetStrip('vortex')}
+      `;
+    }
+
+    if (id === 'trail') {
+      const p = this.doc.params.trail;
+      return `
+        <div class="param-top"><span>SPINE PATH</span></div>
+        <div class="seg-grid c5">
+          <button type="button" class="seg-opt ${p.spine === 's-curve' ? 'active' : ''}" data-tr-spine="s-curve">S-CURVE</button>
+          <button type="button" class="seg-opt ${p.spine === 'arc' ? 'active' : ''}" data-tr-spine="arc">ARC</button>
+          <button type="button" class="seg-opt ${p.spine === 'spiral' ? 'active' : ''}" data-tr-spine="spiral">SPIRAL</button>
+          <button type="button" class="seg-opt ${p.spine === 'loop' ? 'active' : ''}" data-tr-spine="loop">LOOP</button>
+          <button type="button" class="seg-opt ${p.spine === 'fan' ? 'active' : ''}" data-tr-spine="fan">FAN</button>
+        </div>
+        <div class="param-top"><span>SLICE SHAPE</span></div>
+        <div class="seg-grid">
+          <button type="button" class="seg-opt ${p.shape === 'circle' ? 'active' : ''}" data-tr-shape="circle">CIRCLE</button>
+          <button type="button" class="seg-opt ${p.shape === 'square' ? 'active' : ''}" data-tr-shape="square">SQUARE</button>
+          <button type="button" class="seg-opt ${p.shape === 'superellipse' ? 'active' : ''}" data-tr-shape="superellipse">SQUIRCLE</button>
+          <button type="button" class="seg-opt ${p.shape === 'pill' ? 'active' : ''}" data-tr-shape="pill">PILL</button>
+          <button type="button" class="seg-opt ${p.shape === 'triangle' ? 'active' : ''}" data-tr-shape="triangle">TRIANGLE</button>
+          <button type="button" class="seg-opt ${p.shape === 'star' ? 'active' : ''}" data-tr-shape="star">STAR</button>
+        </div>
+        <div class="param-top"><span>STACK STYLE</span></div>
+        <div class="seg-grid">
+          <button type="button" class="seg-opt ${p.style === 'stacked' ? 'active' : ''}" data-tr-style="stacked">STACKED</button>
+          <button type="button" class="seg-opt ${p.style === 'alternating' ? 'active' : ''}" data-tr-style="alternating">ZEBRA</button>
+          <button type="button" class="seg-opt ${p.style === 'wire' ? 'active' : ''}" data-tr-style="wire">SLINKY</button>
+        </div>
+        ${renderSliderHtml({ id: 'tr-slices', label: 'SLICE COUNT', value: p.slices, min: 6, max: 56, hardMin: 3, hardMax: 120, step: 1 })}
+        ${renderSliderHtml({ id: 'tr-spread', label: 'PATH SPREAD', value: p.spread, min: 0.15, max: 1.15, hardMin: 0.08, hardMax: 1.5, step: 0.02, decimals: 2 })}
+        ${renderSliderHtml({ id: 'tr-taper', label: 'SCALE TAPER', value: p.taper, min: -0.85, max: 0.85, hardMin: -0.95, hardMax: 0.95, step: 0.02, decimals: 2 })}
+        ${renderSliderHtml({ id: 'tr-twist', label: 'SPINE TWIST', value: p.twist, min: -360, max: 360, hardMin: -720, hardMax: 720, step: 2, unit: '°' })}
+        ${renderSliderHtml({ id: 'tr-ar', label: 'SLICE ASPECT', value: p.aspectRatio, min: 0.35, max: 1.85, hardMin: 0.2, hardMax: 3.0, step: 0.02, decimals: 2 })}
+        ${renderToggleHtml('tr-accent', 'SPOT LEAD FACE & SPINE', p.accentLead)}
+        ${this.renderPresetStrip('trail')}
+      `;
+    }
+
+    // SIGIL
+    const p = this.doc.params.sigil;
+    const isStamp = p.mode === 'negative-stamp';
     return `
-      <div class="seg-grid">
-        <button type="button" class="seg-opt ${p.mode === 'spiral-checker' ? 'active' : ''}" data-vor-mode="spiral-checker">SPIRAL</button>
-        <button type="button" class="seg-opt ${p.mode === 'starburst' ? 'active' : ''}" data-vor-mode="starburst">STARBURST</button>
-        <button type="button" class="seg-opt ${p.mode === 'emblem' ? 'active' : ''}" data-vor-mode="emblem">EMBLEM</button>
+      <div class="seg-grid c2">
+        <button type="button" class="seg-opt ${p.mode === 'bauhaus-grid' ? 'active' : ''}" data-sigil-mode="bauhaus-grid">BAUHAUS GRID</button>
+        <button type="button" class="seg-opt ${p.mode === 'negative-stamp' ? 'active' : ''}" data-sigil-mode="negative-stamp">SWISS STAMP</button>
+        <button type="button" class="seg-opt ${p.mode === 'wave-block' ? 'active' : ''}" data-sigil-mode="wave-block">WAVE BLOCK</button>
+        <button type="button" class="seg-opt ${p.mode === 'cellular' ? 'active' : ''}" data-sigil-mode="cellular">CELLULAR</button>
       </div>
-      ${renderSliderHtml({ id: 'v-sectors', label: p.mode === 'emblem' ? 'SYMMETRY ORDER' : 'RADIAL SECTORS', value: p.sectors, min: 6, max: 48, hardMin: 4, hardMax: 96, step: 2 })}
-      ${renderSliderHtml({ id: 'v-tiers', label: 'CONCENTRIC TIERS', value: p.tiers, min: 4, max: 24, hardMin: 2, hardMax: 48, step: 1 })}
-      ${renderSliderHtml({ id: 'v-twist', label: 'SPIRAL TWIST', value: p.twist, min: -180, max: 180, hardMin: -540, hardMax: 540, step: 1, unit: '°' })}
-      ${renderSliderHtml({ id: 'v-duty', label: 'FILL DUTY / TAPER', value: p.duty, min: 0.15, max: 0.85, hardMin: 0.05, hardMax: 0.98, step: 0.01, decimals: 2 })}
-      ${renderSliderHtml({ id: 'v-core', label: 'CORE APERTURE', value: p.coreRatio, min: 0.02, max: 0.52, hardMin: 0.01, hardMax: 0.75, step: 0.01, decimals: 2 })}
-      ${renderSliderHtml({ id: 'v-warp', label: 'RADIAL ACCEL', value: p.warp, min: -0.8, max: 0.9, hardMin: -1.6, hardMax: 1.6, step: 0.02, decimals: 2 })}
-      ${renderToggleHtml('v-frame', 'STAMP REGISTRATION BORDER', p.stampFrame)}
-      ${renderToggleHtml('v-accent', 'SPOT ACCENT BAND', p.accentBand)}
-      ${this.renderPresetStrip('vortex')}
+      ${
+        !isStamp
+          ? `
+          <div class="param-top"><span>SYMMETRY</span></div>
+          <div class="seg-grid c4">
+            <button type="button" class="seg-opt ${p.symmetry === 'quad' ? 'active' : ''}" data-sigil-sym="quad">QUAD</button>
+            <button type="button" class="seg-opt ${p.symmetry === 'mirror-x' ? 'active' : ''}" data-sigil-sym="mirror-x">MIRROR</button>
+            <button type="button" class="seg-opt ${p.symmetry === 'rotational' ? 'active' : ''}" data-sigil-sym="rotational">ROTATE</button>
+            <button type="button" class="seg-opt ${p.symmetry === 'free' ? 'active' : ''}" data-sigil-sym="free">FREE</button>
+          </div>`
+          : ''
+      }
+      ${renderSliderHtml({ id: 'sg-grid', label: p.mode === 'cellular' ? 'MATRIX ORDER' : p.mode === 'wave-block' ? 'BANDS / TEETH' : 'GRID SIZE', value: p.gridSize, min: 2, max: 7, hardMin: 2, hardMax: 12, step: 1 })}
+      ${renderSliderHtml({ id: 'sg-dens', label: 'INK DENSITY', value: p.density, min: 0.2, max: 0.95, hardMin: 0.1, hardMax: 1.0, step: 0.02, decimals: 2 })}
+      ${renderSliderHtml({ id: 'sg-round', label: p.mode === 'bauhaus-grid' ? 'CURVE / ANGLE MIX' : p.mode === 'wave-block' ? 'SINE / SAWTOOTH' : 'ROUNDNESS', value: p.roundness, min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 })}
+      ${!isStamp ? renderSliderHtml({ id: 'sg-gap', label: 'TILE GUTTER', value: p.gap, min: 0, max: 0.35, hardMin: 0, hardMax: 0.6, step: 0.01, decimals: 2 }) : ''}
+      ${renderToggleHtml('sg-accent', 'SPOT ACCENT TILES', p.accentTiles)}
+      ${this.renderPresetStrip('sigil')}
     `;
   }
 
@@ -1199,7 +1292,7 @@ export class GeometerApp {
       bindSlider(this.inspectorEl, { id: 'r-pts', min: 4, max: 18, hardMin: 3, hardMax: 48, step: 1 }, (v) => { p.dataPoints = Math.round(v); live(); }, commit);
       this.bindCheck('r-ticks', (c) => { p.ticks = c; live(); commit(); });
       this.bindCheck('r-accent', (c) => { p.accentSweep = c; live(); commit(); });
-    } else {
+    } else if (id === 'vortex') {
       const p = this.doc.params.vortex;
       this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-vor-mode]').forEach((b) => {
         b.addEventListener('click', () => {
@@ -1216,6 +1309,56 @@ export class GeometerApp {
       bindSlider(this.inspectorEl, { id: 'v-warp', min: -0.8, max: 0.9, hardMin: -1.6, hardMax: 1.6, step: 0.02, decimals: 2 }, (v) => { p.warp = v; live(); }, commit);
       this.bindCheck('v-frame', (c) => { p.stampFrame = c; live(); commit(); });
       this.bindCheck('v-accent', (c) => { p.accentBand = c; live(); commit(); });
+    } else if (id === 'trail') {
+      const p = this.doc.params.trail;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-tr-spine]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.spine = b.dataset.trSpine as typeof p.spine;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-tr-shape]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.shape = b.dataset.trShape as typeof p.shape;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-tr-style]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.style = b.dataset.trStyle as typeof p.style;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 'tr-slices', min: 6, max: 56, hardMin: 3, hardMax: 120, step: 1 }, (v) => { p.slices = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'tr-spread', min: 0.15, max: 1.15, hardMin: 0.08, hardMax: 1.5, step: 0.02, decimals: 2 }, (v) => { p.spread = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'tr-taper', min: -0.85, max: 0.85, hardMin: -0.95, hardMax: 0.95, step: 0.02, decimals: 2 }, (v) => { p.taper = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'tr-twist', min: -360, max: 360, hardMin: -720, hardMax: 720, step: 2 }, (v) => { p.twist = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'tr-ar', min: 0.35, max: 1.85, hardMin: 0.2, hardMax: 3.0, step: 0.02, decimals: 2 }, (v) => { p.aspectRatio = v; live(); }, commit);
+      this.bindCheck('tr-accent', (c) => { p.accentLead = c; live(); commit(); });
+    } else {
+      const p = this.doc.params.sigil;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-mode]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.mode = b.dataset.sigilMode as typeof p.mode;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-sym]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.symmetry = b.dataset.sigilSym as typeof p.symmetry;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 'sg-grid', min: 2, max: 7, hardMin: 2, hardMax: 12, step: 1 }, (v) => { p.gridSize = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'sg-dens', min: 0.2, max: 0.95, hardMin: 0.1, hardMax: 1.0, step: 0.02, decimals: 2 }, (v) => { p.density = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'sg-round', min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 }, (v) => { p.roundness = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'sg-gap', min: 0, max: 0.35, hardMin: 0, hardMax: 0.6, step: 0.01, decimals: 2 }, (v) => { p.gap = v; live(); }, commit);
+      this.bindCheck('sg-accent', (c) => { p.accentTiles = c; live(); commit(); });
     }
   }
 
@@ -1336,6 +1479,8 @@ export class GeometerApp {
           signal: { ...drafts.signal, ...(parsed.params.signal ?? {}) },
           radar: { ...drafts.radar, ...(parsed.params.radar ?? {}) },
           vortex: { ...drafts.vortex, ...(parsed.params.vortex ?? {}) },
+          trail: { ...drafts.trail, ...(parsed.params.trail ?? {}) },
+          sigil: { ...drafts.sigil, ...(parsed.params.sigil ?? {}) },
         },
       };
       this.renderAll();
