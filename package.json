@@ -1,0 +1,24 @@
+{
+  "name": "geometer",
+  "version": "0.1.0",
+  "description": "Zero-dependency parametric brutalist SVG graphic, wireframe, signal, and emblem generator on BRUTALBENCH.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CoiledLamb/geometer.git"
+  },
+  "scripts": {
+    "dev": "vite --port 5177",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4177"
+  },
+  "dependencies": {
+    "brutalbench": "file:../brutalbench",
+    "mimeographist": "file:../mimeographist"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  }
+}

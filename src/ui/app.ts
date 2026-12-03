@@ -1,0 +1,1213 @@
+import { resolveSiblingUrl } from 'brutalbench/apps';
+import { createBenchId, putBenchAsset } from 'brutalbench/bus';
+import { copyTextToClipboard, downloadBlob, downloadTextFile } from 'brutalbench/io';
+import { BENCH_PALETTES, BenchPaletteId, getBenchPalette } from 'brutalbench/palettes';
+import { bindStudioShortcuts, isEditableTarget } from 'brutalbench/shortcuts';
+import { mountBrandSwitcher } from 'brutalbench/switcher';
+import { getBenchTheme, initBenchTheme, setBenchTheme } from 'brutalbench/theme';
+import { attachDropzoneScrim, showBenchToast } from 'brutalbench/toast';
+import { createViewportController, ViewportController } from 'brutalbench/viewport';
+import {
+  createDefaultDocument,
+  createDefaultDrafts,
+  GEOMETER_PRESETS,
+  shuffleActiveGenerator,
+} from '../engine/presets';
+import { buildGeometerSvg, BuiltSvgResult, renderSvgToPngBlob } from '../engine/renderer';
+import {
+  ASPECT_SPECS,
+  AspectPresetId,
+  GENERATOR_LIST,
+  GeneratorId,
+  GeometerDocument,
+  PlateFrameStyle,
+} from '../types';
+import { GEOMETER_MARK_SVG, GEOMETER_WORDMARK_SVG } from './wordmark';
+
+type AccordionId = 'generator' | 'palette' | 'plate' | 'recipe';
+
+interface NumSliderSpec {
+  id: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  hardMin?: number;
+  hardMax?: number;
+  decimals?: number;
+  unit?: string;
+}
+
+const DRAFT_STORAGE_KEY = 'geometer-draft-v1';
+const MAX_HISTORY = 60;
+
+function esc(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtNum(v: number, dec: number): string {
+  return dec > 0 ? v.toFixed(dec) : String(Math.round(v));
+}
+
+function isDarkHex(hex: string): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return true;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5;
+}
+
+function cloneDoc(doc: GeometerDocument): GeometerDocument {
+  return JSON.parse(JSON.stringify(doc)) as GeometerDocument;
+}
+
+function renderSliderHtml(cfg: NumSliderSpec): string {
+  const dec = cfg.decimals ?? 0;
+  const clamped = Math.max(cfg.min, Math.min(cfg.max, cfg.value));
+  const unitHtml = cfg.unit ? `<span class="num-unit">${esc(cfg.unit)}</span>` : '';
+  return `
+    <div class="param-row">
+      <div class="param-top">
+        <span>${esc(cfg.label)}</span>
+        <label class="num-pill" title="Click to type an exact value">
+          <input
+            type="number"
+            class="num-input"
+            id="num-${cfg.id}"
+            min="${cfg.hardMin ?? cfg.min}"
+            max="${cfg.hardMax ?? cfg.max}"
+            step="${cfg.step}"
+            value="${fmtNum(cfg.value, dec)}"
+          />${unitHtml}
+        </label>
+      </div>
+      <input
+        type="range"
+        id="rng-${cfg.id}"
+        min="${cfg.min}"
+        max="${cfg.max}"
+        step="${cfg.step}"
+        value="${clamped}"
+      />
+    </div>`;
+}
+
+function bindSlider(
+  root: HTMLElement,
+  cfg: Omit<NumSliderSpec, 'label' | 'value'>,
+  onLive: (val: number) => void,
+  onCommit: () => void
+): void {
+  const rng = root.querySelector<HTMLInputElement>(`#rng-${cfg.id}`);
+  const num = root.querySelector<HTMLInputElement>(`#num-${cfg.id}`);
+  if (!rng || !num) return;
+
+  const dec = cfg.decimals ?? 0;
+  const hardMin = cfg.hardMin ?? cfg.min;
+  const hardMax = cfg.hardMax ?? cfg.max;
+  let lastValid = Number(num.value);
+  let dirty = false;
+
+  const clampHard = (v: number) => Math.max(hardMin, Math.min(hardMax, v));
+  const clampRange = (v: number) => Math.max(cfg.min, Math.min(cfg.max, v));
+
+  rng.addEventListener('input', () => {
+    const v = Number(rng.value);
+    if (!Number.isFinite(v)) return;
+    lastValid = v;
+    dirty = true;
+    num.value = fmtNum(v, dec);
+    onLive(v);
+  });
+
+  rng.addEventListener('change', () => {
+    if (dirty) {
+      dirty = false;
+      onCommit();
+    }
+  });
+
+  num.addEventListener('focus', () => {
+    lastValid = Number(num.value);
+    num.select();
+  });
+
+  num.addEventListener('input', () => {
+    const raw = num.value.trim();
+    if (raw === '' || raw === '-' || raw === '.' || raw === '-.') return;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = clampHard(parsed);
+    lastValid = clamped;
+    dirty = true;
+    rng.value = String(clampRange(clamped));
+    onLive(clamped);
+  });
+
+  num.addEventListener('blur', () => {
+    const parsed = Number(num.value.trim());
+    const finalVal = Number.isFinite(parsed) ? clampHard(parsed) : lastValid;
+    num.value = fmtNum(finalVal, dec);
+    rng.value = String(clampRange(finalVal));
+    if (dirty || finalVal !== lastValid) {
+      dirty = false;
+      lastValid = finalVal;
+      onLive(finalVal);
+      onCommit();
+    }
+  });
+
+  num.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      num.blur();
+    }
+  });
+}
+
+function renderToggleHtml(id: string, label: string, checked: boolean): string {
+  return `
+    <label class="toggle-row">
+      <span>${esc(label)}</span>
+      <input type="checkbox" id="chk-${id}" ${checked ? 'checked' : ''}/>
+    </label>`;
+}
+
+export class GeometerApp {
+  private root: HTMLElement;
+  private doc: GeometerDocument;
+  private lastBuild: BuiltSvgResult;
+  private sessionId = createBenchId('geo');
+  private pngScale: 1 | 2 | 4 = 2;
+
+  private undoStack: string[] = [];
+  private redoStack: string[] = [];
+  private openSections: Record<AccordionId, boolean> = {
+    generator: true,
+    palette: true,
+    plate: false,
+    recipe: false,
+  };
+
+  private viewport: ViewportController | null = null;
+  private stageEl!: HTMLElement;
+  private surfaceEl!: HTMLElement;
+  private svgHostEl!: HTMLElement;
+  private inspectorEl!: HTMLElement;
+  private tabsEl!: HTMLElement;
+  private seedInputEl!: HTMLInputElement;
+  private undoBtn!: HTMLButtonElement;
+  private redoBtn!: HTMLButtonElement;
+  private themeBtn!: HTMLButtonElement;
+  private pngScaleBtn!: HTMLButtonElement;
+  private zoomLabelEl!: HTMLButtonElement;
+  private statusLeftEl!: HTMLElement;
+  private statusRightEl!: HTMLElement;
+  private recipeFileInput!: HTMLInputElement;
+
+  constructor(mount: HTMLElement) {
+    this.root = mount;
+    this.doc = this.loadSavedDraft() ?? createDefaultDocument('globe');
+    this.lastBuild = buildGeometerSvg(this.doc);
+
+    this.buildShell();
+    this.initThemeSync();
+    this.initViewport();
+    this.bindGlobalEvents();
+    this.pushHistorySnapshot();
+    this.renderAll();
+
+    // Fit artboard after initial layout pass
+    requestAnimationFrame(() => this.viewport?.fit());
+  }
+
+  private loadSavedDraft(): GeometerDocument | null {
+    try {
+      const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<GeometerDocument>;
+      if (!parsed || parsed.version !== 1 || !parsed.params) return null;
+      const base = createDefaultDocument();
+      const drafts = createDefaultDrafts();
+      return {
+        ...base,
+        ...parsed,
+        params: {
+          globe: { ...drafts.globe, ...(parsed.params.globe ?? {}) },
+          tunnel: { ...drafts.tunnel, ...(parsed.params.tunnel ?? {}) },
+          mesh: { ...drafts.mesh, ...(parsed.params.mesh ?? {}) },
+          signal: { ...drafts.signal, ...(parsed.params.signal ?? {}) },
+          radar: { ...drafts.radar, ...(parsed.params.radar ?? {}) },
+          vortex: { ...drafts.vortex, ...(parsed.params.vortex ?? {}) },
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private persistDraft(): void {
+    try {
+      window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(this.doc));
+    } catch {
+      // Ignore storage quota / private browsing limits
+    }
+  }
+
+  private pushHistorySnapshot(): void {
+    const snap = JSON.stringify(this.doc);
+    if (this.undoStack[this.undoStack.length - 1] === snap) return;
+    this.undoStack.push(snap);
+    if (this.undoStack.length > MAX_HISTORY) {
+      this.undoStack.shift();
+    }
+    this.redoStack.length = 0;
+    this.syncHistoryButtons();
+    this.persistDraft();
+  }
+
+  private undo(): void {
+    if (this.undoStack.length <= 1) return;
+    const current = this.undoStack.pop();
+    if (current) this.redoStack.push(current);
+    const prev = this.undoStack[this.undoStack.length - 1];
+    if (!prev) return;
+    this.doc = JSON.parse(prev) as GeometerDocument;
+    this.persistDraft();
+    this.renderAll();
+    this.syncHistoryButtons();
+    showBenchToast('UNDO', { durationMs: 1100 });
+  }
+
+  private redo(): void {
+    const next = this.redoStack.pop();
+    if (!next) return;
+    this.undoStack.push(next);
+    this.doc = JSON.parse(next) as GeometerDocument;
+    this.persistDraft();
+    this.renderAll();
+    this.syncHistoryButtons();
+    showBenchToast('REDO', { durationMs: 1100 });
+  }
+
+  private syncHistoryButtons(): void {
+    if (this.undoBtn) this.undoBtn.disabled = this.undoStack.length <= 1;
+    if (this.redoBtn) this.redoBtn.disabled = this.redoStack.length === 0;
+  }
+
+  private buildShell(): void {
+    this.root.innerHTML = `
+      <div class="geo-shell">
+        <header class="geo-topbar">
+          <div class="brand" id="geo-brand">
+            ${GEOMETER_MARK_SVG}
+            ${GEOMETER_WORDMARK_SVG}
+          </div>
+          <nav class="geo-tabs" id="geo-tabs" role="tablist" aria-label="Vector Generators"></nav>
+          <div class="geo-export-bar">
+            <button type="button" class="top-btn" id="btn-copy-svg" title="Copy clean SVG markup">COPY SVG</button>
+            <button type="button" class="top-btn cta" id="btn-export-svg" title="Download self-contained SVG">↓ SVG</button>
+            <div class="png-group">
+              <button type="button" class="top-btn" id="btn-export-png" title="Download raster PNG">PNG</button>
+              <button type="button" class="top-btn png-scale-btn" id="btn-png-scale" title="Cycle PNG scale (1× / 2× / 4×)">2×</button>
+            </div>
+          </div>
+        </header>
+
+        <div class="geo-body">
+          <main class="geo-stage-col">
+            <div class="geo-toolbar">
+              <div class="geo-toolbar-group">
+                <button type="button" class="tb-btn" id="btn-undo" title="Undo (Ctrl+Z)">↶</button>
+                <button type="button" class="tb-btn" id="btn-redo" title="Redo (Ctrl+Shift+Z)">↷</button>
+                <div class="seed-chip" title="Deterministic PRNG seed">
+                  <span>SEED</span>
+                  <input type="text" id="inp-seed" maxlength="16" spellcheck="false" />
+                </div>
+                <button type="button" class="tb-btn" id="btn-shuffle" title="Shuffle active generator (R)">SHUFFLE [R]</button>
+                <button type="button" class="tb-btn" id="btn-reset" title="Reset active generator defaults">↺ RESET</button>
+              </div>
+              <div class="geo-toolbar-group">
+                <button type="button" class="tb-btn handoff" id="btn-send-tessel" title="Push SVG plate to TESSELATOR">SEND TO TESSELATOR ↗</button>
+                <button type="button" class="tb-btn handoff" id="btn-send-mimeo" title="Push SVG plate to MIMEOGRAPHIST">DITHER IN MIMEO ↗</button>
+                <button type="button" class="tb-btn" id="btn-theme" title="Toggle Darkroom / Paper Light">☾</button>
+              </div>
+            </div>
+
+            <div class="geo-viewport" id="geo-viewport">
+              <div class="geo-surface" id="geo-surface">
+                <div class="geo-svg-host" id="geo-svg-host"></div>
+              </div>
+              <div class="geo-zoom-hud">
+                <button type="button" class="geo-zoom-btn" id="btn-zoom-out" title="Zoom out">−</button>
+                <button type="button" class="geo-zoom-btn" id="btn-zoom-fit" title="Fit to stage (0)">100%</button>
+                <button type="button" class="geo-zoom-btn" id="btn-zoom-in" title="Zoom in">+</button>
+              </div>
+            </div>
+
+            <footer class="geo-status-bar">
+              <span id="status-left"></span>
+              <span id="status-right"></span>
+            </footer>
+          </main>
+
+          <aside class="geo-inspector" id="geo-inspector" aria-label="Parameters"></aside>
+        </div>
+
+        <input type="file" id="inp-recipe-file" accept=".json,application/json" style="display:none" />
+      </div>
+    `;
+
+    const brandEl = this.root.querySelector<HTMLElement>('#geo-brand');
+    if (brandEl) {
+      mountBrandSwitcher(brandEl, { currentApp: 'geometer' });
+    }
+
+    this.tabsEl = this.root.querySelector('#geo-tabs')!;
+    this.stageEl = this.root.querySelector('#geo-viewport')!;
+    this.surfaceEl = this.root.querySelector('#geo-surface')!;
+    this.svgHostEl = this.root.querySelector('#geo-svg-host')!;
+    this.inspectorEl = this.root.querySelector('#geo-inspector')!;
+    this.seedInputEl = this.root.querySelector('#inp-seed')!;
+    this.undoBtn = this.root.querySelector('#btn-undo')!;
+    this.redoBtn = this.root.querySelector('#btn-redo')!;
+    this.themeBtn = this.root.querySelector('#btn-theme')!;
+    this.pngScaleBtn = this.root.querySelector('#btn-png-scale')!;
+    this.zoomLabelEl = this.root.querySelector('#btn-zoom-fit')!;
+    this.statusLeftEl = this.root.querySelector('#status-left')!;
+    this.statusRightEl = this.root.querySelector('#status-right')!;
+    this.recipeFileInput = this.root.querySelector('#inp-recipe-file')!;
+
+    this.renderTabs();
+
+    this.undoBtn.addEventListener('click', () => this.undo());
+    this.redoBtn.addEventListener('click', () => this.redo());
+
+    this.seedInputEl.addEventListener('change', () => {
+      const next = this.seedInputEl.value.trim().toUpperCase() || 'GEO-001';
+      this.doc.seed = next;
+      this.seedInputEl.value = next;
+      this.renderSvgOnly();
+      this.pushHistorySnapshot();
+    });
+
+    this.root.querySelector('#btn-shuffle')!.addEventListener('click', () => this.handleShuffle());
+    this.root.querySelector('#btn-reset')!.addEventListener('click', () => this.handleResetActive());
+    this.root.querySelector('#btn-copy-svg')!.addEventListener('click', () => void this.handleCopySvg());
+    this.root.querySelector('#btn-export-svg')!.addEventListener('click', () => this.handleDownloadSvg());
+    this.root.querySelector('#btn-export-png')!.addEventListener('click', () => void this.handleDownloadPng());
+    this.pngScaleBtn.addEventListener('click', () => {
+      this.pngScale = this.pngScale === 1 ? 2 : this.pngScale === 2 ? 4 : 1;
+      this.pngScaleBtn.textContent = `${this.pngScale}×`;
+    });
+
+    this.root.querySelector('#btn-send-tessel')!.addEventListener('click', () => void this.pushToSibling('tesselator'));
+    this.root.querySelector('#btn-send-mimeo')!.addEventListener('click', () => void this.pushToSibling('mimeographist'));
+
+    this.root.querySelector('#btn-zoom-out')!.addEventListener('click', () => this.viewport?.zoomBy(0.84));
+    this.root.querySelector('#btn-zoom-in')!.addEventListener('click', () => this.viewport?.zoomBy(1.18));
+    this.zoomLabelEl.addEventListener('click', () => this.viewport?.fit());
+
+    this.recipeFileInput.addEventListener('change', () => {
+      const file = this.recipeFileInput.files?.[0];
+      if (file) void this.importRecipeFile(file);
+      this.recipeFileInput.value = '';
+    });
+  }
+
+  private initThemeSync(): void {
+    const syncIcon = (theme: 'dark' | 'light') => {
+      this.themeBtn.textContent = theme === 'light' ? '☀' : '☾';
+    };
+    initBenchTheme(syncIcon);
+    this.themeBtn.addEventListener('click', () => {
+      const next = getBenchTheme() === 'light' ? 'dark' : 'light';
+      setBenchTheme(next, true);
+      syncIcon(next);
+    });
+  }
+
+  private initViewport(): void {
+    this.viewport = createViewportController({
+      stageEl: this.stageEl,
+      surfaceEl: this.surfaceEl,
+      getDocSize: () => ({ width: this.lastBuild.width, height: this.lastBuild.height }),
+      onChange: (st) => {
+        this.zoomLabelEl.textContent = `${Math.round(st.zoom * 100)}%`;
+      },
+      padding: 44,
+    });
+  }
+
+  private bindGlobalEvents(): void {
+    bindStudioShortcuts((ev) => {
+      const key = ev.key.toLowerCase();
+      if (key === 'r') {
+        ev.preventDefault();
+        this.handleShuffle();
+      } else if (key === '0') {
+        ev.preventDefault();
+        this.viewport?.fit();
+      } else if (key >= '1' && key <= '6') {
+        const target = GENERATOR_LIST[Number(key) - 1];
+        if (target) {
+          ev.preventDefault();
+          this.switchGenerator(target.id);
+        }
+      }
+    });
+
+    window.addEventListener('keydown', (ev) => {
+      if (isEditableTarget(ev.target)) return;
+      const mod = ev.ctrlKey || ev.metaKey;
+      if (!mod) return;
+      const k = ev.key.toLowerCase();
+      if (k === 'z' && !ev.shiftKey) {
+        ev.preventDefault();
+        this.undo();
+      } else if ((k === 'z' && ev.shiftKey) || k === 'y') {
+        ev.preventDefault();
+        this.redo();
+      }
+    });
+
+    attachDropzoneScrim(document.body, {
+      title: 'DROP GEOMETER RECIPE (.JSON)',
+      subtitle: 'Loads saved generator parameters, seed & palette',
+      onFiles: (files) => {
+        const file = Array.from(files).find((f) => f.name.toLowerCase().endsWith('.json'));
+        if (file) {
+          void this.importRecipeFile(file);
+        } else {
+          showBenchToast('DROP A .JSON RECIPE FILE', { tone: 'warn' });
+        }
+      },
+    });
+  }
+
+  private renderTabs(): void {
+    this.tabsEl.innerHTML = GENERATOR_LIST.map(
+      (g) => `
+        <button
+          type="button"
+          class="geo-tab ${g.id === this.doc.activeGenerator ? 'active' : ''}"
+          data-gen="${g.id}"
+          role="tab"
+          aria-selected="${g.id === this.doc.activeGenerator}"
+          title="${esc(g.summary)}"
+        >
+          <span class="geo-tab-num">${g.code}</span>
+          <span>${g.label}</span>
+        </button>`
+    ).join('');
+
+    this.tabsEl.querySelectorAll<HTMLButtonElement>('.geo-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.gen as GeneratorId;
+        this.switchGenerator(id);
+      });
+    });
+  }
+
+  private switchGenerator(id: GeneratorId): void {
+    if (this.doc.activeGenerator === id) return;
+    this.doc.activeGenerator = id;
+    this.renderAll();
+    this.pushHistorySnapshot();
+  }
+
+  private handleShuffle(): void {
+    shuffleActiveGenerator(this.doc);
+    this.renderAll();
+    this.pushHistorySnapshot();
+    showBenchToast(`SHUFFLED ${this.doc.activeGenerator.toUpperCase()} · ${this.doc.seed}`, {
+      tone: 'signal',
+      durationMs: 1400,
+    });
+  }
+
+  private handleResetActive(): void {
+    const defaults = createDefaultDrafts();
+    const id = this.doc.activeGenerator;
+    (this.doc.params as unknown as Record<string, unknown>)[id] = defaults[id];
+    this.renderAll();
+    this.pushHistorySnapshot();
+    showBenchToast(`RESET ${id.toUpperCase()} DEFAULTS`, { durationMs: 1400 });
+  }
+
+  private renderAll(): void {
+    this.renderTabs();
+    this.seedInputEl.value = this.doc.seed;
+    this.renderSvgOnly();
+    this.renderInspector();
+    this.syncHistoryButtons();
+  }
+
+  /** Fast live redraw without rebuilding inspector DOM (preserves slider drag & typed focus). */
+  private renderSvgOnly(): void {
+    const prevW = this.lastBuild.width;
+    const prevH = this.lastBuild.height;
+    this.lastBuild = buildGeometerSvg(this.doc);
+
+    this.surfaceEl.style.width = `${this.lastBuild.width}px`;
+    this.surfaceEl.style.height = `${this.lastBuild.height}px`;
+    const isAlpha = this.lastBuild.colors.paper === null;
+    this.surfaceEl.classList.toggle('is-alpha', isAlpha);
+    this.surfaceEl.classList.toggle('alpha-light-check', isAlpha && isDarkHex(this.lastBuild.colors.ink));
+    this.svgHostEl.innerHTML = this.lastBuild.svg;
+
+    if (prevW !== this.lastBuild.width || prevH !== this.lastBuild.height) {
+      this.viewport?.fit();
+    }
+
+    const genMeta = GENERATOR_LIST.find((g) => g.id === this.doc.activeGenerator)!;
+    this.statusLeftEl.innerHTML = `<strong>${genMeta.code} ${genMeta.label}</strong> · ${esc(
+      this.lastBuild.metaLabel
+    )} · ${this.lastBuild.width}×${this.lastBuild.height}px · ${this.lastBuild.elementCount} VECTORS`;
+    this.statusRightEl.textContent = `[1–6] MODE · [R] SHUFFLE · [0] FIT · SPACE PAN`;
+  }
+
+  private renderInspector(): void {
+    const activeMeta = GENERATOR_LIST.find((g) => g.id === this.doc.activeGenerator)!;
+    const activePal = getBenchPalette(this.doc.paletteId);
+    const palBadge = this.doc.useCustomColors
+      ? 'CUSTOM'
+      : this.doc.transparentGround || activePal.bg === null
+      ? 'ALPHA'
+      : activePal.name;
+
+    this.inspectorEl.innerHTML = `
+      ${this.renderAccordion(
+        'generator',
+        `${activeMeta.code} ${activeMeta.label}`,
+        this.getActiveModeBadge(),
+        this.renderGeneratorControls()
+      )}
+      ${this.renderAccordion('palette', 'PALETTE & GROUND', palBadge, this.renderPaletteControls())}
+      ${this.renderAccordion('plate', 'PLATE & STROKE', this.doc.aspect, this.renderPlateControls())}
+      ${this.renderAccordion('recipe', 'RECIPE & HANDOFF', 'SVG / JSON', this.renderRecipeControls())}
+    `;
+
+    // Bind accordion headers
+    this.inspectorEl.querySelectorAll<HTMLElement>('.acc-head').forEach((head) => {
+      head.addEventListener('click', () => {
+        const id = head.dataset.acc as AccordionId;
+        this.openSections[id] = !this.openSections[id];
+        head.closest('.acc-section')?.classList.toggle('collapsed', !this.openSections[id]);
+      });
+    });
+
+    this.bindGeneratorControls();
+    this.bindPaletteControls();
+    this.bindPlateControls();
+    this.bindRecipeControls();
+  }
+
+  private renderAccordion(id: AccordionId, title: string, badge: string, bodyHtml: string): string {
+    const open = this.openSections[id];
+    return `
+      <section class="acc-section ${open ? '' : 'collapsed'}">
+        <div class="acc-head" data-acc="${id}">
+          <div class="acc-head-left">
+            <span class="acc-title">${esc(title)}</span>
+            <span class="acc-badge">${esc(badge)}</span>
+          </div>
+          <span class="acc-chev">▾</span>
+        </div>
+        <div class="acc-body">${bodyHtml}</div>
+      </section>`;
+  }
+
+  private getActiveModeBadge(): string {
+    const id = this.doc.activeGenerator;
+    if (id === 'globe') return this.doc.params.globe.projection.toUpperCase();
+    if (id === 'tunnel') return this.doc.params.tunnel.style.toUpperCase();
+    if (id === 'mesh') return this.doc.params.mesh.surface.toUpperCase();
+    if (id === 'signal') return this.doc.params.signal.mode.toUpperCase();
+    if (id === 'radar') return this.doc.params.radar.mode.toUpperCase();
+    return this.doc.params.vortex.mode.replace('-', ' ').toUpperCase();
+  }
+
+  private renderPresetStrip(gen: GeneratorId): string {
+    const list = GEOMETER_PRESETS.filter((p) => p.generator === gen);
+    return `
+      <div class="param-top" style="margin-top:4px"><span>PRESETS</span></div>
+      <div class="preset-strip">
+        ${list
+          .map(
+            (p) => `
+            <button type="button" class="preset-btn" data-preset="${p.id}">
+              ${esc(p.name)}
+              <span class="preset-sub">${esc(p.sub)}</span>
+            </button>`
+          )
+          .join('')}
+      </div>`;
+  }
+
+  private renderGeneratorControls(): string {
+    const id = this.doc.activeGenerator;
+
+    if (id === 'globe') {
+      const p = this.doc.params.globe;
+      const is3D = p.projection === 'orthographic' || p.projection === 'armillary';
+      const isInterrupted = p.projection === 'interrupted';
+      return `
+        <div class="seg-grid c2">
+          <button type="button" class="seg-opt ${p.projection === 'orthographic' ? 'active' : ''}" data-globe-proj="orthographic">ORTHOGRAPHIC</button>
+          <button type="button" class="seg-opt ${p.projection === 'interrupted' ? 'active' : ''}" data-globe-proj="interrupted">INTERRUPTED</button>
+          <button type="button" class="seg-opt ${p.projection === 'azimuthal' ? 'active' : ''}" data-globe-proj="azimuthal">AZIMUTHAL</button>
+          <button type="button" class="seg-opt ${p.projection === 'armillary' ? 'active' : ''}" data-globe-proj="armillary">ARMILLARY</button>
+        </div>
+        ${renderSliderHtml({ id: 'g-meridians', label: 'MERIDIANS', value: p.meridians, min: 4, max: 32, hardMin: 2, hardMax: 72, step: 1 })}
+        ${renderSliderHtml({ id: 'g-parallels', label: 'PARALLELS', value: p.parallels, min: 3, max: 20, hardMin: 2, hardMax: 48, step: 1 })}
+        ${isInterrupted ? renderSliderHtml({ id: 'g-lobes', label: 'MAP LOBES', value: p.lobes, min: 3, max: 8, hardMin: 2, hardMax: 12, step: 1 }) : ''}
+        ${is3D ? renderSliderHtml({ id: 'g-tiltx', label: 'AXIAL PITCH', value: p.tiltX, min: -75, max: 75, hardMin: -90, hardMax: 90, step: 1, unit: '°' }) : ''}
+        ${!isInterrupted ? renderSliderHtml({ id: 'g-tilty', label: 'LONGITUDE SPIN', value: p.tiltY, min: -180, max: 180, hardMin: -360, hardMax: 360, step: 1, unit: '°' }) : ''}
+        ${!isInterrupted ? renderSliderHtml({ id: 'g-tiltz', label: 'AXIAL ROLL', value: p.tiltZ, min: -60, max: 60, hardMin: -180, hardMax: 180, step: 1, unit: '°' }) : ''}
+        ${
+          is3D
+            ? `
+            <div class="param-top"><span>BACK HEMISPHERE</span></div>
+            <div class="seg-grid">
+              <button type="button" class="seg-opt ${p.backface === 'hidden' ? 'active' : ''}" data-globe-back="hidden">HIDDEN</button>
+              <button type="button" class="seg-opt ${p.backface === 'dashed' ? 'active' : ''}" data-globe-back="dashed">DASHED</button>
+              <button type="button" class="seg-opt ${p.backface === 'solid' ? 'active' : ''}" data-globe-back="solid">WIRE</button>
+            </div>`
+            : ''
+        }
+        ${!isInterrupted ? renderSliderHtml({ id: 'g-orbits', label: 'ORBITAL RINGS', value: p.orbitRings, min: 0, max: 4, hardMin: 0, hardMax: 8, step: 1 }) : ''}
+        ${!isInterrupted && p.orbitRings > 0 ? renderSliderHtml({ id: 'g-orbittilt', label: 'ORBIT INCLINATION', value: p.orbitTilt, min: -80, max: 80, hardMin: -90, hardMax: 90, step: 1, unit: '°' }) : ''}
+        ${renderToggleHtml('g-reticle', 'TARGET RETICLE & TICKS', p.reticle)}
+        ${renderToggleHtml('g-accent', 'SPOT EQUATOR & ORBIT', p.accentEquator)}
+        ${this.renderPresetStrip('globe')}
+      `;
+    }
+
+    if (id === 'tunnel') {
+      const p = this.doc.params.tunnel;
+      return `
+        <div class="seg-grid">
+          <button type="button" class="seg-opt ${p.style === 'funnel' ? 'active' : ''}" data-tun-style="funnel">GRAVITY WELL</button>
+          <button type="button" class="seg-opt ${p.style === 'corridor' ? 'active' : ''}" data-tun-style="corridor">CORRIDOR</button>
+          <button type="button" class="seg-opt ${p.style === 'horizon' ? 'active' : ''}" data-tun-style="horizon">HORIZON</button>
+        </div>
+        ${renderSliderHtml({ id: 't-rings', label: 'DEPTH RINGS', value: p.rings, min: 5, max: 32, hardMin: 3, hardMax: 64, step: 1 })}
+        ${renderSliderHtml({ id: 't-ribs', label: 'RADIAL RIBS', value: p.ribs, min: 4, max: 32, hardMin: 4, hardMax: 64, step: 2 })}
+        ${renderSliderHtml({ id: 't-curve', label: 'DEPTH CURVATURE', value: p.depthCurve, min: 0.4, max: 3.0, hardMin: 0.25, hardMax: 5.0, step: 0.05, decimals: 2 })}
+        ${renderSliderHtml({ id: 't-aperture', label: 'THROAT APERTURE', value: p.aperture, min: 0.04, max: 0.42, hardMin: 0.02, hardMax: 0.6, step: 0.01, decimals: 2 })}
+        ${renderSliderHtml({ id: 't-vx', label: 'VANISHING X', value: p.vanishX, min: -0.38, max: 0.38, hardMin: -0.6, hardMax: 0.6, step: 0.01, decimals: 2 })}
+        ${renderSliderHtml({ id: 't-vy', label: 'VANISHING Y', value: p.vanishY, min: -0.38, max: 0.38, hardMin: -0.6, hardMax: 0.6, step: 0.01, decimals: 2 })}
+        ${renderSliderHtml({ id: 't-twist', label: 'AXIAL TWIST', value: p.twist, min: -90, max: 90, hardMin: -270, hardMax: 270, step: 1, unit: '°' })}
+        ${renderSliderHtml({ id: 't-mouth', label: 'FRAME SPREAD', value: p.mouthScale, min: 0.6, max: 1.35, hardMin: 0.4, hardMax: 1.8, step: 0.02, decimals: 2 })}
+        ${renderToggleHtml('t-checker', 'CHECKERBOARD CELLS', p.checkerFill)}
+        ${renderToggleHtml('t-accent', 'SPOT CORE / HORIZON', p.accentCore)}
+        ${this.renderPresetStrip('tunnel')}
+      `;
+    }
+
+    if (id === 'mesh') {
+      const p = this.doc.params.mesh;
+      return `
+        <div class="seg-grid">
+          <button type="button" class="seg-opt ${p.surface === 'terrain' ? 'active' : ''}" data-mesh-surf="terrain">TERRAIN</button>
+          <button type="button" class="seg-opt ${p.surface === 'ribbon' ? 'active' : ''}" data-mesh-surf="ribbon">RIBBON</button>
+          <button type="button" class="seg-opt ${p.surface === 'torus' ? 'active' : ''}" data-mesh-surf="torus">TORUS</button>
+        </div>
+        <div class="param-top"><span>SURFACE SHADING</span></div>
+        <div class="seg-grid">
+          <button type="button" class="seg-opt ${p.fillMode === 'wireframe' ? 'active' : ''}" data-mesh-fill="wireframe">WIRE</button>
+          <button type="button" class="seg-opt ${p.fillMode === 'occluded' ? 'active' : ''}" data-mesh-fill="occluded">OCCLUDED</button>
+          <button type="button" class="seg-opt ${p.fillMode === 'checker' ? 'active' : ''}" data-mesh-fill="checker">CHECKER</button>
+        </div>
+        ${renderSliderHtml({ id: 'm-cols', label: 'U DIVISIONS', value: p.cols, min: 8, max: 40, hardMin: 4, hardMax: 72, step: 1 })}
+        ${renderSliderHtml({ id: 'm-rows', label: 'V DIVISIONS', value: p.rows, min: 6, max: 36, hardMin: 4, hardMax: 72, step: 1 })}
+        ${renderSliderHtml({ id: 'm-pitch', label: 'CAMERA PITCH', value: p.pitch, min: 10, max: 80, hardMin: -85, hardMax: 85, step: 1, unit: '°' })}
+        ${renderSliderHtml({ id: 'm-yaw', label: 'CAMERA YAW', value: p.yaw, min: -180, max: 180, hardMin: -360, hardMax: 360, step: 1, unit: '°' })}
+        ${renderSliderHtml({ id: 'm-amp', label: 'DISPLACEMENT', value: p.amplitude, min: 0, max: 1.4, hardMin: 0, hardMax: 2.4, step: 0.02, decimals: 2 })}
+        ${renderSliderHtml({ id: 'm-freq', label: 'WAVE FREQUENCY', value: p.frequency, min: 0.5, max: 4.5, hardMin: 0.2, hardMax: 10, step: 0.05, decimals: 2 })}
+        ${renderSliderHtml({ id: 'm-twist', label: p.surface === 'ribbon' ? 'HALF-TURNS' : 'TWIST / PINCH', value: p.twist, min: -2, max: 2, hardMin: -6, hardMax: 6, step: 0.05, decimals: 2 })}
+        ${renderToggleHtml('m-accent', 'SPOT RIDGE / SPINE', p.accentContour)}
+        ${this.renderPresetStrip('mesh')}
+      `;
+    }
+
+    if (id === 'signal') {
+      const p = this.doc.params.signal;
+      return `
+        <div class="seg-grid c2">
+          <button type="button" class="seg-opt ${p.mode === 'harmonics' ? 'active' : ''}" data-sig-mode="harmonics">HARMONICS</button>
+          <button type="button" class="seg-opt ${p.mode === 'lissajous' ? 'active' : ''}" data-sig-mode="lissajous">LISSAJOUS</button>
+          <button type="button" class="seg-opt ${p.mode === 'spectrum' ? 'active' : ''}" data-sig-mode="spectrum">SPECTRUM</button>
+          <button type="button" class="seg-opt ${p.mode === 'wavefield' ? 'active' : ''}" data-sig-mode="wavefield">WAVEFIELD</button>
+        </div>
+        ${p.mode !== 'spectrum' ? renderSliderHtml({ id: 's-traces', label: p.mode === 'wavefield' ? 'SCANLINE DENSITY' : 'TRACE COUNT', value: p.traces, min: 1, max: 22, hardMin: 1, hardMax: 60, step: 1 }) : ''}
+        ${renderSliderHtml({ id: 's-fa', label: p.mode === 'spectrum' ? 'BAND RESOLUTION' : 'PRIMARY FREQ A', value: p.freqA, min: 1, max: 12, hardMin: 1, hardMax: 32, step: 1 })}
+        ${renderSliderHtml({ id: 's-fb', label: 'HARMONIC FREQ B', value: p.freqB, min: 1, max: 12, hardMin: 1, hardMax: 32, step: 1 })}
+        ${renderSliderHtml({ id: 's-damp', label: p.mode === 'wavefield' ? 'EDGE FALLOFF' : 'DAMPING DECAY', value: p.damping, min: 0, max: 3.0, hardMin: 0, hardMax: 6.0, step: 0.05, decimals: 2 })}
+        ${renderSliderHtml({ id: 's-phase', label: 'PHASE SHIFT', value: p.phase, min: 0, max: 360, hardMin: -360, hardMax: 720, step: 1, unit: '°' })}
+        ${renderSliderHtml({ id: 's-mod', label: 'MODULATION', value: p.modulation, min: 0, max: 1.0, hardMin: 0, hardMax: 2.0, step: 0.02, decimals: 2 })}
+        ${renderToggleHtml('s-grat', 'TECHNICAL GRATICULE', p.graticule)}
+        ${renderToggleHtml('s-accent', 'SPOT ENVELOPE / PEAK', p.accentPeak)}
+        ${this.renderPresetStrip('signal')}
+      `;
+    }
+
+    if (id === 'radar') {
+      const p = this.doc.params.radar;
+      return `
+        <div class="seg-grid">
+          <button type="button" class="seg-opt ${p.mode === 'polar' ? 'active' : ''}" data-rad-mode="polar">POLAR</button>
+          <button type="button" class="seg-opt ${p.mode === 'reticle' ? 'active' : ''}" data-rad-mode="reticle">RETICLE</button>
+          <button type="button" class="seg-opt ${p.mode === 'interference' ? 'active' : ''}" data-rad-mode="interference">MOIRÉ</button>
+        </div>
+        ${renderSliderHtml({ id: 'r-rings', label: 'CONCENTRIC RINGS', value: p.rings, min: 3, max: 28, hardMin: 2, hardMax: 64, step: 1 })}
+        ${renderSliderHtml({ id: 'r-spokes', label: 'AZIMUTH SPOKES', value: p.spokes, min: 4, max: 36, hardMin: 2, hardMax: 72, step: 2 })}
+        ${p.mode !== 'polar' ? renderSliderHtml({ id: 'r-offset', label: p.mode === 'interference' ? 'CENTER SEPARATION' : 'TARGET OFFSET', value: p.offset, min: 0, max: 0.45, hardMin: 0, hardMax: 0.85, step: 0.01, decimals: 2 }) : ''}
+        ${renderSliderHtml({ id: 'r-angle', label: p.mode === 'interference' ? 'AXIS ANGLE' : 'SWEEP ANGLE', value: p.sweepAngle, min: 0, max: 360, hardMin: -360, hardMax: 720, step: 1, unit: '°' })}
+        ${p.mode === 'polar' ? renderSliderHtml({ id: 'r-span', label: 'SWEEP ARC SPAN', value: p.sweepSpan, min: 15, max: 240, hardMin: 5, hardMax: 350, step: 1, unit: '°' }) : ''}
+        ${p.mode === 'polar' ? renderSliderHtml({ id: 'r-pts', label: 'DATA VERTICES', value: p.dataPoints, min: 4, max: 18, hardMin: 3, hardMax: 48, step: 1 }) : ''}
+        ${renderToggleHtml('r-ticks', 'CALIBRATED DEGREE RING', p.ticks)}
+        ${renderToggleHtml('r-accent', 'SPOT SWEEP / TARGET', p.accentSweep)}
+        ${this.renderPresetStrip('radar')}
+      `;
+    }
+
+    // VORTEX
+    const p = this.doc.params.vortex;
+    return `
+      <div class="seg-grid">
+        <button type="button" class="seg-opt ${p.mode === 'spiral-checker' ? 'active' : ''}" data-vor-mode="spiral-checker">SPIRAL</button>
+        <button type="button" class="seg-opt ${p.mode === 'starburst' ? 'active' : ''}" data-vor-mode="starburst">STARBURST</button>
+        <button type="button" class="seg-opt ${p.mode === 'emblem' ? 'active' : ''}" data-vor-mode="emblem">EMBLEM</button>
+      </div>
+      ${renderSliderHtml({ id: 'v-sectors', label: p.mode === 'emblem' ? 'SYMMETRY ORDER' : 'RADIAL SECTORS', value: p.sectors, min: 6, max: 48, hardMin: 4, hardMax: 96, step: 2 })}
+      ${renderSliderHtml({ id: 'v-tiers', label: 'CONCENTRIC TIERS', value: p.tiers, min: 4, max: 24, hardMin: 2, hardMax: 48, step: 1 })}
+      ${renderSliderHtml({ id: 'v-twist', label: 'SPIRAL TWIST', value: p.twist, min: -180, max: 180, hardMin: -540, hardMax: 540, step: 1, unit: '°' })}
+      ${renderSliderHtml({ id: 'v-duty', label: 'FILL DUTY / TAPER', value: p.duty, min: 0.15, max: 0.85, hardMin: 0.05, hardMax: 0.98, step: 0.01, decimals: 2 })}
+      ${renderSliderHtml({ id: 'v-core', label: 'CORE APERTURE', value: p.coreRatio, min: 0.02, max: 0.52, hardMin: 0.01, hardMax: 0.75, step: 0.01, decimals: 2 })}
+      ${renderSliderHtml({ id: 'v-warp', label: 'RADIAL ACCEL', value: p.warp, min: -0.8, max: 0.9, hardMin: -1.6, hardMax: 1.6, step: 0.02, decimals: 2 })}
+      ${renderToggleHtml('v-frame', 'STAMP REGISTRATION BORDER', p.stampFrame)}
+      ${renderToggleHtml('v-accent', 'SPOT ACCENT BAND', p.accentBand)}
+      ${this.renderPresetStrip('vortex')}
+    `;
+  }
+
+  private renderPaletteControls(): string {
+    const resolved = this.lastBuild.colors;
+    const isAlpha = this.doc.transparentGround || (!this.doc.useCustomColors && getBenchPalette(this.doc.paletteId).bg === null);
+    return `
+      <div class="swatch-grid">
+        ${BENCH_PALETTES.map((pal) => {
+          const active = !this.doc.useCustomColors && this.doc.paletteId === pal.id;
+          const isPalAlpha = pal.bg === null;
+          return `
+            <button
+              type="button"
+              class="pal-btn ${active ? 'active' : ''}"
+              data-pal="${pal.id}"
+              title="${esc(pal.name)}"
+            >
+              <span class="pal-chip ${isPalAlpha ? 'alpha' : ''}" style="${
+                isPalAlpha ? '' : `background:${pal.previewBg};`
+              }--chip-fg:${pal.previewFg}"></span>
+              <span>${esc(pal.name.split('/')[0].trim())}</span>
+            </button>`;
+        }).join('')}
+      </div>
+      ${renderToggleHtml('alpha-ground', 'TRANSPARENT ALPHA GROUND', isAlpha)}
+      <div class="color-trio">
+        <label class="color-cell" title="Paper / Background color">
+          <input type="color" id="clr-paper" value="${resolved.paperSolid}" />
+          <span>PAPER</span>
+        </label>
+        <label class="color-cell" title="Primary ink color">
+          <input type="color" id="clr-ink" value="${resolved.ink}" />
+          <span>INK</span>
+        </label>
+        <label class="color-cell" title="Spot accent color">
+          <input type="color" id="clr-spot" value="${resolved.spot}" />
+          <span>SPOT</span>
+        </label>
+      </div>
+    `;
+  }
+
+  private renderPlateControls(): string {
+    return `
+      <div class="param-top"><span>CANVAS ASPECT</span></div>
+      <div class="seg-grid c5">
+        ${ASPECT_SPECS.map(
+          (a) =>
+            `<button type="button" class="seg-opt ${this.doc.aspect === a.id ? 'active' : ''}" data-aspect="${a.id}">${a.id}</button>`
+        ).join('')}
+      </div>
+      <div class="param-top"><span>PLATE FRAME</span></div>
+      <div class="seg-grid c4">
+        <button type="button" class="seg-opt ${this.doc.frameStyle === 'none' ? 'active' : ''}" data-frame="none">NONE</button>
+        <button type="button" class="seg-opt ${this.doc.frameStyle === 'hairline' ? 'active' : ''}" data-frame="hairline">RULE</button>
+        <button type="button" class="seg-opt ${this.doc.frameStyle === 'crops' ? 'active' : ''}" data-frame="crops">CROPS</button>
+        <button type="button" class="seg-opt ${this.doc.frameStyle === 'spec-plate' ? 'active' : ''}" data-frame="spec-plate">SPEC</button>
+      </div>
+      ${renderSliderHtml({ id: 'p-stroke', label: 'STROKE WEIGHT', value: this.doc.strokeWidth, min: 0.6, max: 5.5, hardMin: 0.3, hardMax: 16, step: 0.1, decimals: 1, unit: 'px' })}
+      ${renderSliderHtml({ id: 'p-scale', label: 'ARTWORK SCALE', value: this.doc.scale, min: 0.55, max: 1.35, hardMin: 0.25, hardMax: 2.2, step: 0.02, decimals: 2, unit: '×' })}
+      ${renderSliderHtml({ id: 'p-pad', label: 'PLATE MARGIN', value: this.doc.padding, min: 20, max: 150, hardMin: 0, hardMax: 240, step: 2, unit: 'px' })}
+    `;
+  }
+
+  private renderRecipeControls(): string {
+    return `
+      <div class="recipe-row">
+        <button type="button" class="action-btn" id="btn-save-json">↓ SAVE .JSON</button>
+        <button type="button" class="action-btn" id="btn-load-json">↑ LOAD .JSON</button>
+      </div>
+      <button type="button" class="action-btn signal" id="btn-ins-tessel">SEND TO TESSELATOR ↗</button>
+      <button type="button" class="action-btn signal" id="btn-ins-mimeo">DITHER IN MIMEO ↗</button>
+    `;
+  }
+
+  private bindGeneratorControls(): void {
+    const id = this.doc.activeGenerator;
+    const live = () => this.renderSvgOnly();
+    const commit = () => this.pushHistorySnapshot();
+
+    // Preset strip buttons
+    this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = GEOMETER_PRESETS.find((p) => p.id === btn.dataset.preset);
+        if (!preset) return;
+        preset.apply(this.doc);
+        this.renderAll();
+        this.pushHistorySnapshot();
+        showBenchToast(`PRESET: ${preset.name}`, { durationMs: 1400 });
+      });
+    });
+
+    if (id === 'globe') {
+      const p = this.doc.params.globe;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-globe-proj]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.projection = b.dataset.globeProj as typeof p.projection;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-globe-back]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.backface = b.dataset.globeBack as typeof p.backface;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 'g-meridians', min: 4, max: 32, hardMin: 2, hardMax: 72, step: 1 }, (v) => { p.meridians = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'g-parallels', min: 3, max: 20, hardMin: 2, hardMax: 48, step: 1 }, (v) => { p.parallels = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'g-lobes', min: 3, max: 8, hardMin: 2, hardMax: 12, step: 1 }, (v) => { p.lobes = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'g-tiltx', min: -75, max: 75, hardMin: -90, hardMax: 90, step: 1 }, (v) => { p.tiltX = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'g-tilty', min: -180, max: 180, hardMin: -360, hardMax: 360, step: 1 }, (v) => { p.tiltY = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'g-tiltz', min: -60, max: 60, hardMin: -180, hardMax: 180, step: 1 }, (v) => { p.tiltZ = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'g-orbits', min: 0, max: 4, hardMin: 0, hardMax: 8, step: 1 }, (v) => {
+        const hadOrbits = p.orbitRings > 0;
+        p.orbitRings = Math.round(v);
+        if (hadOrbits !== (p.orbitRings > 0)) {
+          this.renderAll();
+        } else {
+          live();
+        }
+      }, commit);
+      bindSlider(this.inspectorEl, { id: 'g-orbittilt', min: -80, max: 80, hardMin: -90, hardMax: 90, step: 1 }, (v) => { p.orbitTilt = v; live(); }, commit);
+      this.bindCheck('g-reticle', (c) => { p.reticle = c; live(); commit(); });
+      this.bindCheck('g-accent', (c) => { p.accentEquator = c; live(); commit(); });
+    } else if (id === 'tunnel') {
+      const p = this.doc.params.tunnel;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-tun-style]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.style = b.dataset.tunStyle as typeof p.style;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 't-rings', min: 5, max: 32, hardMin: 3, hardMax: 64, step: 1 }, (v) => { p.rings = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 't-ribs', min: 4, max: 32, hardMin: 4, hardMax: 64, step: 2 }, (v) => { p.ribs = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 't-curve', min: 0.4, max: 3.0, hardMin: 0.25, hardMax: 5.0, step: 0.05, decimals: 2 }, (v) => { p.depthCurve = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 't-aperture', min: 0.04, max: 0.42, hardMin: 0.02, hardMax: 0.6, step: 0.01, decimals: 2 }, (v) => { p.aperture = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 't-vx', min: -0.38, max: 0.38, hardMin: -0.6, hardMax: 0.6, step: 0.01, decimals: 2 }, (v) => { p.vanishX = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 't-vy', min: -0.38, max: 0.38, hardMin: -0.6, hardMax: 0.6, step: 0.01, decimals: 2 }, (v) => { p.vanishY = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 't-twist', min: -90, max: 90, hardMin: -270, hardMax: 270, step: 1 }, (v) => { p.twist = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 't-mouth', min: 0.6, max: 1.35, hardMin: 0.4, hardMax: 1.8, step: 0.02, decimals: 2 }, (v) => { p.mouthScale = v; live(); }, commit);
+      this.bindCheck('t-checker', (c) => { p.checkerFill = c; live(); commit(); });
+      this.bindCheck('t-accent', (c) => { p.accentCore = c; live(); commit(); });
+    } else if (id === 'mesh') {
+      const p = this.doc.params.mesh;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-mesh-surf]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.surface = b.dataset.meshSurf as typeof p.surface;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-mesh-fill]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.fillMode = b.dataset.meshFill as typeof p.fillMode;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 'm-cols', min: 8, max: 40, hardMin: 4, hardMax: 72, step: 1 }, (v) => { p.cols = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'm-rows', min: 6, max: 36, hardMin: 4, hardMax: 72, step: 1 }, (v) => { p.rows = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'm-pitch', min: 10, max: 80, hardMin: -85, hardMax: 85, step: 1 }, (v) => { p.pitch = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'm-yaw', min: -180, max: 180, hardMin: -360, hardMax: 360, step: 1 }, (v) => { p.yaw = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'm-amp', min: 0, max: 1.4, hardMin: 0, hardMax: 2.4, step: 0.02, decimals: 2 }, (v) => { p.amplitude = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'm-freq', min: 0.5, max: 4.5, hardMin: 0.2, hardMax: 10, step: 0.05, decimals: 2 }, (v) => { p.frequency = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'm-twist', min: -2, max: 2, hardMin: -6, hardMax: 6, step: 0.05, decimals: 2 }, (v) => { p.twist = v; live(); }, commit);
+      this.bindCheck('m-accent', (c) => { p.accentContour = c; live(); commit(); });
+    } else if (id === 'signal') {
+      const p = this.doc.params.signal;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sig-mode]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.mode = b.dataset.sigMode as typeof p.mode;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 's-traces', min: 1, max: 22, hardMin: 1, hardMax: 60, step: 1 }, (v) => { p.traces = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 's-fa', min: 1, max: 12, hardMin: 1, hardMax: 32, step: 1 }, (v) => { p.freqA = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 's-fb', min: 1, max: 12, hardMin: 1, hardMax: 32, step: 1 }, (v) => { p.freqB = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 's-damp', min: 0, max: 3.0, hardMin: 0, hardMax: 6.0, step: 0.05, decimals: 2 }, (v) => { p.damping = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 's-phase', min: 0, max: 360, hardMin: -360, hardMax: 720, step: 1 }, (v) => { p.phase = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 's-mod', min: 0, max: 1.0, hardMin: 0, hardMax: 2.0, step: 0.02, decimals: 2 }, (v) => { p.modulation = v; live(); }, commit);
+      this.bindCheck('s-grat', (c) => { p.graticule = c; live(); commit(); });
+      this.bindCheck('s-accent', (c) => { p.accentPeak = c; live(); commit(); });
+    } else if (id === 'radar') {
+      const p = this.doc.params.radar;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-rad-mode]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.mode = b.dataset.radMode as typeof p.mode;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 'r-rings', min: 3, max: 28, hardMin: 2, hardMax: 64, step: 1 }, (v) => { p.rings = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'r-spokes', min: 4, max: 36, hardMin: 2, hardMax: 72, step: 2 }, (v) => { p.spokes = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'r-offset', min: 0, max: 0.45, hardMin: 0, hardMax: 0.85, step: 0.01, decimals: 2 }, (v) => { p.offset = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'r-angle', min: 0, max: 360, hardMin: -360, hardMax: 720, step: 1 }, (v) => { p.sweepAngle = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'r-span', min: 15, max: 240, hardMin: 5, hardMax: 350, step: 1 }, (v) => { p.sweepSpan = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'r-pts', min: 4, max: 18, hardMin: 3, hardMax: 48, step: 1 }, (v) => { p.dataPoints = Math.round(v); live(); }, commit);
+      this.bindCheck('r-ticks', (c) => { p.ticks = c; live(); commit(); });
+      this.bindCheck('r-accent', (c) => { p.accentSweep = c; live(); commit(); });
+    } else {
+      const p = this.doc.params.vortex;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-vor-mode]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.mode = b.dataset.vorMode as typeof p.mode;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 'v-sectors', min: 6, max: 48, hardMin: 4, hardMax: 96, step: 2 }, (v) => { p.sectors = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'v-tiers', min: 4, max: 24, hardMin: 2, hardMax: 48, step: 1 }, (v) => { p.tiers = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'v-twist', min: -180, max: 180, hardMin: -540, hardMax: 540, step: 1 }, (v) => { p.twist = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'v-duty', min: 0.15, max: 0.85, hardMin: 0.05, hardMax: 0.98, step: 0.01, decimals: 2 }, (v) => { p.duty = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'v-core', min: 0.02, max: 0.52, hardMin: 0.01, hardMax: 0.75, step: 0.01, decimals: 2 }, (v) => { p.coreRatio = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'v-warp', min: -0.8, max: 0.9, hardMin: -1.6, hardMax: 1.6, step: 0.02, decimals: 2 }, (v) => { p.warp = v; live(); }, commit);
+      this.bindCheck('v-frame', (c) => { p.stampFrame = c; live(); commit(); });
+      this.bindCheck('v-accent', (c) => { p.accentBand = c; live(); commit(); });
+    }
+  }
+
+  private bindCheck(id: string, onChange: (checked: boolean) => void): void {
+    const el = this.inspectorEl.querySelector<HTMLInputElement>(`#chk-${id}`);
+    if (!el) return;
+    el.addEventListener('change', () => onChange(el.checked));
+  }
+
+  private bindPaletteControls(): void {
+    this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-pal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const palId = btn.dataset.pal as BenchPaletteId;
+        const spec = getBenchPalette(palId);
+        this.doc.paletteId = palId;
+        this.doc.useCustomColors = false;
+        this.doc.transparentGround = spec.bg === null;
+        this.doc.paper = spec.bg ?? (spec.isLightInk ? '#0A0A0A' : '#EBE7DF');
+        this.doc.ink = spec.tones[0];
+        this.doc.spot = spec.spotInk ?? spec.tones[1];
+        this.renderAll();
+        this.pushHistorySnapshot();
+      });
+    });
+
+    this.bindCheck('alpha-ground', (checked) => {
+      this.doc.transparentGround = checked;
+      this.renderAll();
+      this.pushHistorySnapshot();
+    });
+
+    const bindColor = (sel: string, key: 'paper' | 'ink' | 'spot') => {
+      const inp = this.inspectorEl.querySelector<HTMLInputElement>(sel);
+      if (!inp) return;
+      inp.addEventListener('input', () => {
+        if (!this.doc.useCustomColors) {
+          const cur = this.lastBuild.colors;
+          this.doc.paper = cur.paperSolid;
+          this.doc.ink = cur.ink;
+          this.doc.spot = cur.spot;
+          this.doc.useCustomColors = true;
+        }
+        this.doc[key] = inp.value;
+        if (key === 'paper') this.doc.transparentGround = false;
+        this.renderSvgOnly();
+      });
+      inp.addEventListener('change', () => {
+        this.renderAll();
+        this.pushHistorySnapshot();
+      });
+    };
+
+    bindColor('#clr-paper', 'paper');
+    bindColor('#clr-ink', 'ink');
+    bindColor('#clr-spot', 'spot');
+  }
+
+  private bindPlateControls(): void {
+    this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-aspect]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.doc.aspect = btn.dataset.aspect as AspectPresetId;
+        this.renderAll();
+        this.pushHistorySnapshot();
+      });
+    });
+
+    this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-frame]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.doc.frameStyle = btn.dataset.frame as PlateFrameStyle;
+        this.renderAll();
+        this.pushHistorySnapshot();
+      });
+    });
+
+    const live = () => this.renderSvgOnly();
+    const commit = () => this.pushHistorySnapshot();
+    bindSlider(this.inspectorEl, { id: 'p-stroke', min: 0.6, max: 5.5, hardMin: 0.3, hardMax: 16, step: 0.1, decimals: 1 }, (v) => { this.doc.strokeWidth = v; live(); }, commit);
+    bindSlider(this.inspectorEl, { id: 'p-scale', min: 0.55, max: 1.35, hardMin: 0.25, hardMax: 2.2, step: 0.02, decimals: 2 }, (v) => { this.doc.scale = v; live(); }, commit);
+    bindSlider(this.inspectorEl, { id: 'p-pad', min: 20, max: 150, hardMin: 0, hardMax: 240, step: 2 }, (v) => { this.doc.padding = v; live(); }, commit);
+  }
+
+  private bindRecipeControls(): void {
+    this.inspectorEl.querySelector('#btn-save-json')?.addEventListener('click', () => {
+      const slug = `${this.doc.activeGenerator}-${this.doc.seed.toLowerCase()}`;
+      downloadTextFile(
+        `geometer-${slug}.json`,
+        JSON.stringify(cloneDoc(this.doc), null, 2),
+        'application/json'
+      );
+      showBenchToast('SAVED RECIPE .JSON', { tone: 'signal' });
+    });
+
+    this.inspectorEl.querySelector('#btn-load-json')?.addEventListener('click', () => {
+      this.recipeFileInput.click();
+    });
+
+    this.inspectorEl.querySelector('#btn-ins-tessel')?.addEventListener('click', () => void this.pushToSibling('tesselator'));
+    this.inspectorEl.querySelector('#btn-ins-mimeo')?.addEventListener('click', () => void this.pushToSibling('mimeographist'));
+  }
+
+  private async importRecipeFile(file: File): Promise<void> {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<GeometerDocument>;
+      if (!parsed || parsed.version !== 1 || !parsed.params) {
+        showBenchToast('INVALID GEOMETER RECIPE', { tone: 'warn' });
+        return;
+      }
+      const base = createDefaultDocument();
+      const drafts = createDefaultDrafts();
+      this.doc = {
+        ...base,
+        ...parsed,
+        params: {
+          globe: { ...drafts.globe, ...(parsed.params.globe ?? {}) },
+          tunnel: { ...drafts.tunnel, ...(parsed.params.tunnel ?? {}) },
+          mesh: { ...drafts.mesh, ...(parsed.params.mesh ?? {}) },
+          signal: { ...drafts.signal, ...(parsed.params.signal ?? {}) },
+          radar: { ...drafts.radar, ...(parsed.params.radar ?? {}) },
+          vortex: { ...drafts.vortex, ...(parsed.params.vortex ?? {}) },
+        },
+      };
+      this.renderAll();
+      this.pushHistorySnapshot();
+      showBenchToast(`LOADED ${file.name.toUpperCase()}`, { tone: 'signal' });
+    } catch {
+      showBenchToast('FAILED TO PARSE RECIPE .JSON', { tone: 'warn' });
+    }
+  }
+
+  private async handleCopySvg(): Promise<void> {
+    const ok = await copyTextToClipboard(this.lastBuild.svg);
+    showBenchToast(ok ? 'COPIED SVG TO CLIPBOARD' : 'CLIPBOARD UNAVAILABLE', {
+      tone: ok ? 'signal' : 'warn',
+    });
+  }
+
+  private handleDownloadSvg(): void {
+    const slug = `${this.doc.activeGenerator}-${this.doc.seed.toLowerCase()}`;
+    downloadTextFile(`geometer-${slug}.svg`, this.lastBuild.svg, 'image/svg+xml;charset=utf-8');
+    showBenchToast(`EXPORTED geometer-${slug}.svg`, { tone: 'signal' });
+  }
+
+  private async handleDownloadPng(): Promise<void> {
+    try {
+      const blob = await renderSvgToPngBlob(
+        this.lastBuild.svg,
+        this.lastBuild.width,
+        this.lastBuild.height,
+        this.pngScale
+      );
+      const slug = `${this.doc.activeGenerator}-${this.doc.seed.toLowerCase()}-${this.pngScale}x`;
+      downloadBlob(`geometer-${slug}.png`, blob);
+      showBenchToast(`EXPORTED ${this.pngScale}× PNG`, { tone: 'signal' });
+    } catch {
+      showBenchToast('PNG EXPORT FAILED', { tone: 'warn' });
+    }
+  }
+
+  private async pushToSibling(target: 'tesselator' | 'mimeographist'): Promise<void> {
+    try {
+      const svgBlob = new Blob([this.lastBuild.svg], { type: 'image/svg+xml' });
+      const label = `GEO ${this.lastBuild.metaLabel} (${this.doc.seed})`;
+
+      const asset = await putBenchAsset({
+        kind: 'plate-image',
+        fromApp: 'geometer',
+        toApp: target,
+        ...(target === 'mimeographist' ? { sessionId: this.sessionId } : {}),
+        label,
+        blob: svgBlob,
+        mimeType: 'image/svg+xml',
+        width: this.lastBuild.width,
+        height: this.lastBuild.height,
+        meta: {
+          generator: this.doc.activeGenerator,
+          seed: this.doc.seed,
+        },
+      });
+
+      const url = resolveSiblingUrl(target, {
+        bench: asset.id,
+        from: 'geometer',
+        ...(target === 'mimeographist' ? { session: this.sessionId } : {}),
+      });
+      const tabName = target === 'tesselator' ? 'brutalbench-tessel' : 'brutalbench-mimeo';
+      window.open(url, tabName);
+      const targetName = target === 'tesselator' ? 'TESSELATOR' : 'MIMEOGRAPHIST';
+      showBenchToast(`SENT "${label}" TO ${targetName} ↗`, { tone: 'signal' });
+    } catch {
+      showBenchToast('TRANSFER BUS HANDOFF FAILED', { tone: 'warn' });
+    }
+  }
+}

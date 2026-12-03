@@ -1,0 +1,163 @@
+import type { BenchPaletteId } from 'brutalbench/palettes';
+
+export type GeneratorId = 'globe' | 'tunnel' | 'mesh' | 'signal' | 'radar' | 'vortex';
+
+export type AspectPresetId = '1:1' | '4:5' | '3:4' | '16:9' | 'A4';
+
+export type PlateFrameStyle = 'none' | 'hairline' | 'crops' | 'spec-plate';
+
+export interface GlobeParams {
+  projection: 'orthographic' | 'interrupted' | 'azimuthal' | 'armillary';
+  meridians: number;
+  parallels: number;
+  tiltX: number;
+  tiltY: number;
+  tiltZ: number;
+  backface: 'hidden' | 'dashed' | 'solid';
+  orbitRings: number;
+  orbitTilt: number;
+  lobes: number;
+  reticle: boolean;
+  accentEquator: boolean;
+}
+
+export interface TunnelParams {
+  style: 'corridor' | 'funnel' | 'horizon';
+  vanishX: number;
+  vanishY: number;
+  rings: number;
+  ribs: number;
+  depthCurve: number;
+  mouthScale: number;
+  aperture: number;
+  twist: number;
+  checkerFill: boolean;
+  accentCore: boolean;
+}
+
+export interface MeshParams {
+  surface: 'terrain' | 'ribbon' | 'torus';
+  cols: number;
+  rows: number;
+  pitch: number;
+  yaw: number;
+  amplitude: number;
+  frequency: number;
+  twist: number;
+  fillMode: 'wireframe' | 'occluded' | 'checker';
+  accentContour: boolean;
+}
+
+export interface SignalParams {
+  mode: 'harmonics' | 'lissajous' | 'spectrum' | 'wavefield';
+  traces: number;
+  freqA: number;
+  freqB: number;
+  damping: number;
+  phase: number;
+  modulation: number;
+  graticule: boolean;
+  accentPeak: boolean;
+}
+
+export interface RadarParams {
+  mode: 'polar' | 'reticle' | 'interference';
+  rings: number;
+  spokes: number;
+  offset: number;
+  sweepAngle: number;
+  sweepSpan: number;
+  dataPoints: number;
+  ticks: boolean;
+  accentSweep: boolean;
+}
+
+export interface VortexParams {
+  mode: 'spiral-checker' | 'starburst' | 'emblem';
+  sectors: number;
+  tiers: number;
+  twist: number;
+  duty: number;
+  coreRatio: number;
+  warp: number;
+  stampFrame: boolean;
+  accentBand: boolean;
+}
+
+export interface GeneratorDraftMap {
+  globe: GlobeParams;
+  tunnel: TunnelParams;
+  mesh: MeshParams;
+  signal: SignalParams;
+  radar: RadarParams;
+  vortex: VortexParams;
+}
+
+export interface GeometerDocument {
+  version: 1;
+  activeGenerator: GeneratorId;
+  seed: string;
+  aspect: AspectPresetId;
+  paletteId: BenchPaletteId;
+  useCustomColors: boolean;
+  transparentGround: boolean;
+  paper: string;
+  ink: string;
+  spot: string;
+  strokeWidth: number;
+  padding: number;
+  scale: number;
+  frameStyle: PlateFrameStyle;
+  params: GeneratorDraftMap;
+}
+
+export interface ResolvedPlateColors {
+  paper: string | null;
+  paperSolid: string;
+  ink: string;
+  muted: string;
+  spot: string;
+}
+
+export interface GeneratedLayers {
+  grid: string[];
+  primary: string[];
+  accent: string[];
+  reticle: string[];
+  metaLabel: string;
+}
+
+export interface AspectSpec {
+  id: AspectPresetId;
+  label: string;
+  width: number;
+  height: number;
+}
+
+export const ASPECT_SPECS: AspectSpec[] = [
+  { id: '1:1', label: '1:1 PLATE', width: 1000, height: 1000 },
+  { id: '4:5', label: '4:5 POSTER', width: 880, height: 1100 },
+  { id: '3:4', label: '3:4 PRINT', width: 900, height: 1200 },
+  { id: 'A4', label: 'A4 SHEET', width: 840, height: 1188 },
+  { id: '16:9', label: '16:9 WIDE', width: 1280, height: 720 },
+];
+
+export function getAspectSpec(id: AspectPresetId): AspectSpec {
+  return ASPECT_SPECS.find((a) => a.id === id) ?? ASPECT_SPECS[0];
+}
+
+export interface GeneratorMeta {
+  id: GeneratorId;
+  code: string;
+  label: string;
+  summary: string;
+}
+
+export const GENERATOR_LIST: GeneratorMeta[] = [
+  { id: 'globe', code: '01', label: 'GLOBE', summary: 'Wireframe globes, projections & orbital reticles' },
+  { id: 'tunnel', code: '02', label: 'TUNNEL', summary: '1-pt perspective chambers & gravity funnels' },
+  { id: 'mesh', code: '03', label: 'MESH', summary: 'Warped terrain grids, twisted ribbons & toroids' },
+  { id: 'signal', code: '04', label: 'SIGNAL', summary: 'Harmonic oscilloscopes, spectra & wavefields' },
+  { id: 'radar', code: '05', label: 'RADAR', summary: 'Polar coordinate charts, reticles & moiré rings' },
+  { id: 'vortex', code: '06', label: 'VORTEX', summary: 'Op-art spiral vortices, starbursts & stamps' },
+];
