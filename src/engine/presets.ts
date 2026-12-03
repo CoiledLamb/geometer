@@ -5,18 +5,15 @@ import type {
   GeometerDocument,
   GlobeParams,
   MeshParams,
-  RadarParams,
-  SignalParams,
-  TunnelParams,
-  VortexParams,
 } from '../types';
 
 export function createDefaultDrafts(): GeneratorDraftMap {
   return {
     globe: {
       projection: 'orthographic',
+      surfaceFill: 'wire',
       meridians: 14,
-      parallels: 9,
+      parallels: 10,
       tiltX: 24,
       tiltY: 18,
       tiltZ: -16,
@@ -38,6 +35,7 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       aperture: 0.1,
       twist: 14,
       checkerFill: false,
+      solidCore: true,
       accentCore: true,
     },
     mesh: {
@@ -60,6 +58,7 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       damping: 1.1,
       phase: 35,
       modulation: 0.48,
+      filledTrace: true,
       graticule: true,
       accentPeak: true,
     },
@@ -126,14 +125,38 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.globe = {
         projection: 'orthographic',
+        surfaceFill: 'wire',
         meridians: 14,
-        parallels: 9,
+        parallels: 10,
         tiltX: 24,
         tiltY: 18,
         tiltZ: -16,
         backface: 'dashed',
         orbitRings: 2,
         orbitTilt: 68,
+        lobes: 6,
+        reticle: true,
+        accentEquator: true,
+      };
+    },
+  },
+  {
+    id: 'globe-checker',
+    generator: 'globe',
+    name: 'OP-ART SPHERE',
+    sub: '3D checker + terminator',
+    apply: (doc) => {
+      doc.params.globe = {
+        projection: 'orthographic',
+        surfaceFill: 'checker',
+        meridians: 10,
+        parallels: 10,
+        tiltX: 26,
+        tiltY: 22,
+        tiltZ: -18,
+        backface: 'hidden',
+        orbitRings: 1,
+        orbitTilt: 62,
         lobes: 6,
         reticle: true,
         accentEquator: true,
@@ -148,6 +171,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.globe = {
         projection: 'interrupted',
+        surfaceFill: 'checker',
         meridians: 18,
         parallels: 10,
         tiltX: 0,
@@ -165,13 +189,14 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
   {
     id: 'globe-armillary',
     generator: 'globe',
-    name: 'CELESTIAL CAGE',
-    sub: 'Armillary sphere + axis',
+    name: 'ECLIPSE CAGE',
+    sub: 'Armillary + shadow crescent',
     apply: (doc) => {
       doc.params.globe = {
         projection: 'armillary',
+        surfaceFill: 'crescent',
         meridians: 10,
-        parallels: 7,
+        parallels: 8,
         tiltX: 30,
         tiltY: 22,
         tiltZ: 22,
@@ -184,35 +209,13 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
       };
     },
   },
-  {
-    id: 'globe-polar',
-    generator: 'globe',
-    name: 'AZIMUTHAL POLE',
-    sub: 'Polar chart + ellipses',
-    apply: (doc) => {
-      doc.params.globe = {
-        projection: 'azimuthal',
-        meridians: 16,
-        parallels: 8,
-        tiltX: 0,
-        tiltY: 15,
-        tiltZ: 20,
-        backface: 'hidden',
-        orbitRings: 2,
-        orbitTilt: 42,
-        lobes: 6,
-        reticle: true,
-        accentEquator: true,
-      };
-    },
-  },
 
   // TUNNEL
   {
     id: 'tunnel-well',
     generator: 'tunnel',
     name: 'SINGULARITY WELL',
-    sub: 'Hyperbolic gravity throat',
+    sub: '3D gravity throat + abyss',
     apply: (doc) => {
       doc.params.tunnel = {
         style: 'funnel',
@@ -225,6 +228,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         aperture: 0.1,
         twist: 14,
         checkerFill: false,
+        solidCore: true,
         accentCore: true,
       };
     },
@@ -246,6 +250,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         aperture: 0.14,
         twist: 0,
         checkerFill: true,
+        solidCore: true,
         accentCore: true,
       };
     },
@@ -254,7 +259,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     id: 'tunnel-horizon',
     generator: 'tunnel',
     name: 'TWIN HORIZON',
-    sub: 'Converging plane grid',
+    sub: 'Eclipse beacon planes',
     apply: (doc) => {
       doc.params.tunnel = {
         style: 'horizon',
@@ -267,6 +272,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         aperture: 0.12,
         twist: 0,
         checkerFill: false,
+        solidCore: true,
         accentCore: true,
       };
     },
@@ -274,20 +280,21 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
   {
     id: 'tunnel-vortex',
     generator: 'tunnel',
-    name: 'TWISTED SHAFT',
-    sub: 'Rotated wireframe room',
+    name: 'CHECKER FUNNEL',
+    sub: 'Op-art 3D throat',
     apply: (doc) => {
       doc.params.tunnel = {
-        style: 'corridor',
-        vanishX: 0,
-        vanishY: 0,
-        rings: 18,
-        ribs: 12,
-        depthCurve: 1.35,
-        mouthScale: 0.98,
-        aperture: 0.08,
-        twist: 48,
-        checkerFill: false,
+        style: 'funnel',
+        vanishX: -0.1,
+        vanishY: 0.16,
+        rings: 16,
+        ribs: 24,
+        depthCurve: 1.4,
+        mouthScale: 1.04,
+        aperture: 0.12,
+        twist: 36,
+        checkerFill: true,
+        solidCore: true,
         accentCore: true,
       };
     },
@@ -380,7 +387,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     id: 'signal-scope',
     generator: 'signal',
     name: 'DAMPED SCOPE',
-    sub: 'Harmonic decay + grid',
+    sub: 'Harmonic decay + telemetry',
     apply: (doc) => {
       doc.params.signal = {
         mode: 'harmonics',
@@ -390,6 +397,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         damping: 1.1,
         phase: 35,
         modulation: 0.48,
+        filledTrace: true,
         graticule: true,
         accentPeak: true,
       };
@@ -409,6 +417,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         damping: 0,
         phase: 54,
         modulation: 0.35,
+        filledTrace: true,
         graticule: true,
         accentPeak: true,
       };
@@ -418,7 +427,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     id: 'signal-spectrum',
     generator: 'signal',
     name: 'STEPPED ANALYZER',
-    sub: 'Quantized frequency bars',
+    sub: 'Solid frequency bars',
     apply: (doc) => {
       doc.params.signal = {
         mode: 'spectrum',
@@ -428,6 +437,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         damping: 1.2,
         phase: 130,
         modulation: 0.65,
+        filledTrace: true,
         graticule: true,
         accentPeak: true,
       };
@@ -437,7 +447,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     id: 'signal-wavefield',
     generator: 'signal',
     name: 'SCANLINE FIELD',
-    sub: 'Occluded wave interference',
+    sub: 'Alpha-clean ridge waves',
     apply: (doc) => {
       doc.params.signal = {
         mode: 'wavefield',
@@ -447,6 +457,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         damping: 0.85,
         phase: 60,
         modulation: 0.55,
+        filledTrace: false,
         graticule: false,
         accentPeak: true,
       };
@@ -573,8 +584,8 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
   {
     id: 'vortex-emblem',
     generator: 'vortex',
-    name: 'OCTAGON STAMP',
-    sub: '8-fold modular insignia',
+    name: 'INSIGNIA FOUNDRY',
+    sub: 'Modular brutalist stamp',
     apply: (doc) => {
       doc.params.vortex = {
         mode: 'emblem',
@@ -616,10 +627,11 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
   const rng = new PRNG(`shuffle:${doc.activeGenerator}:${nextSeed}`);
 
   if (doc.activeGenerator === 'globe') {
-    const projs: GlobeParams['projection'][] = ['orthographic', 'interrupted', 'azimuthal', 'armillary'];
+    const fills: GlobeParams['surfaceFill'][] = ['wire', 'checker', 'crescent'];
     const backs: GlobeParams['backface'][] = ['hidden', 'dashed', 'solid'];
     doc.params.globe = {
-      projection: rng.pick(projs),
+      projection: doc.params.globe.projection,
+      surfaceFill: rng.pick(fills),
       meridians: rng.int(8, 22),
       parallels: rng.int(6, 14),
       tiltX: rng.int(-42, 46),
@@ -633,8 +645,7 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
       accentEquator: true,
     };
   } else if (doc.activeGenerator === 'tunnel') {
-    const styles: TunnelParams['style'][] = ['corridor', 'funnel', 'horizon'];
-    const style = rng.pick(styles);
+    const style = doc.params.tunnel.style;
     doc.params.tunnel = {
       style,
       vanishX: Math.round(rng.range(-0.24, 0.24) * 100) / 100,
@@ -646,13 +657,13 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
       aperture: Math.round(rng.range(0.06, 0.22) * 100) / 100,
       twist: style === 'horizon' ? 0 : rng.int(-45, 45),
       checkerFill: rng.next() < 0.45,
+      solidCore: rng.next() < 0.65,
       accentCore: true,
     };
   } else if (doc.activeGenerator === 'mesh') {
-    const surfs: MeshParams['surface'][] = ['terrain', 'ribbon', 'torus'];
     const fills: MeshParams['fillMode'][] = ['wireframe', 'occluded', 'checker'];
     doc.params.mesh = {
-      surface: rng.pick(surfs),
+      surface: doc.params.mesh.surface,
       cols: rng.int(14, 28),
       rows: rng.int(12, 24),
       pitch: rng.int(24, 62),
@@ -664,8 +675,7 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
       accentContour: true,
     };
   } else if (doc.activeGenerator === 'signal') {
-    const modes: SignalParams['mode'][] = ['harmonics', 'lissajous', 'spectrum', 'wavefield'];
-    const mode = rng.pick(modes);
+    const mode = doc.params.signal.mode;
     doc.params.signal = {
       mode,
       traces: mode === 'wavefield' ? rng.int(10, 18) : rng.int(4, 11),
@@ -674,12 +684,12 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
       damping: mode === 'lissajous' ? 0 : Math.round(rng.range(0.4, 1.9) * 100) / 100,
       phase: rng.int(0, 340),
       modulation: Math.round(rng.range(0.2, 0.8) * 100) / 100,
+      filledTrace: rng.next() < 0.55,
       graticule: mode !== 'wavefield' || rng.next() < 0.35,
       accentPeak: true,
     };
   } else if (doc.activeGenerator === 'radar') {
-    const modes: RadarParams['mode'][] = ['polar', 'reticle', 'interference'];
-    const mode = rng.pick(modes);
+    const mode = doc.params.radar.mode;
     doc.params.radar = {
       mode,
       rings: mode === 'interference' ? rng.int(12, 22) : rng.int(5, 11),
@@ -692,9 +702,8 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
       accentSweep: true,
     };
   } else {
-    const modes: VortexParams['mode'][] = ['spiral-checker', 'starburst', 'emblem'];
     doc.params.vortex = {
-      mode: rng.pick(modes),
+      mode: doc.params.vortex.mode,
       sectors: rng.pick([12, 16, 20, 24, 32]),
       tiers: rng.int(8, 16),
       twist: rng.int(-110, 110),

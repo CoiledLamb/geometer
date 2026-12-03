@@ -204,12 +204,14 @@ export class GeometerApp {
   private seedInputEl!: HTMLInputElement;
   private undoBtn!: HTMLButtonElement;
   private redoBtn!: HTMLButtonElement;
+  private alphaBtn!: HTMLButtonElement;
   private themeBtn!: HTMLButtonElement;
   private pngScaleBtn!: HTMLButtonElement;
   private zoomLabelEl!: HTMLButtonElement;
   private statusLeftEl!: HTMLElement;
   private statusRightEl!: HTMLElement;
   private recipeFileInput!: HTMLInputElement;
+  private spacePressed = false;
 
   constructor(mount: HTMLElement) {
     this.root = mount;
@@ -219,6 +221,7 @@ export class GeometerApp {
     this.buildShell();
     this.initThemeSync();
     this.initViewport();
+    this.initCanvasInteraction();
     this.bindGlobalEvents();
     this.pushHistorySnapshot();
     this.renderAll();
@@ -334,6 +337,7 @@ export class GeometerApp {
                 <button type="button" class="tb-btn" id="btn-reset" title="Reset active generator defaults">↺ RESET</button>
               </div>
               <div class="geo-toolbar-group">
+                <button type="button" class="tb-btn" id="btn-alpha-quick" title="Toggle transparent alpha ground (for TESSELATOR plates)">ALPHA</button>
                 <button type="button" class="tb-btn handoff" id="btn-send-tessel" title="Push SVG plate to TESSELATOR">SEND TO TESSELATOR ↗</button>
                 <button type="button" class="tb-btn handoff" id="btn-send-mimeo" title="Push SVG plate to MIMEOGRAPHIST">DITHER IN MIMEO ↗</button>
                 <button type="button" class="tb-btn" id="btn-theme" title="Toggle Darkroom / Paper Light">☾</button>
@@ -377,6 +381,7 @@ export class GeometerApp {
     this.seedInputEl = this.root.querySelector('#inp-seed')!;
     this.undoBtn = this.root.querySelector('#btn-undo')!;
     this.redoBtn = this.root.querySelector('#btn-redo')!;
+    this.alphaBtn = this.root.querySelector('#btn-alpha-quick')!;
     this.themeBtn = this.root.querySelector('#btn-theme')!;
     this.pngScaleBtn = this.root.querySelector('#btn-png-scale')!;
     this.zoomLabelEl = this.root.querySelector('#btn-zoom-fit')!;
@@ -405,6 +410,24 @@ export class GeometerApp {
     this.pngScaleBtn.addEventListener('click', () => {
       this.pngScale = this.pngScale === 1 ? 2 : this.pngScale === 2 ? 4 : 1;
       this.pngScaleBtn.textContent = `${this.pngScale}×`;
+    });
+
+    this.alphaBtn.addEventListener('click', () => {
+      const currentlyAlpha = this.lastBuild.colors.paper === null;
+      if (currentlyAlpha) {
+        this.doc.transparentGround = false;
+        if (!this.doc.useCustomColors && getBenchPalette(this.doc.paletteId).bg === null) {
+          this.doc.paletteId = this.doc.paletteId === 'alpha-white' ? 'noir-chalk' : 'paper-ink';
+        }
+      } else {
+        this.doc.transparentGround = true;
+      }
+      this.renderAll();
+      this.pushHistorySnapshot();
+      showBenchToast(
+        this.lastBuild.colors.paper === null ? 'ALPHA GROUND: ON' : 'ALPHA GROUND: OFF',
+        { tone: 'signal', durationMs: 1300 }
+      );
     });
 
     this.root.querySelector('#btn-send-tessel')!.addEventListener('click', () => void this.pushToSibling('tesselator'));
@@ -443,6 +466,161 @@ export class GeometerApp {
       },
       padding: 44,
     });
+  }
+
+  private syncSliderInPlace(id: string, value: number, decimals = 0): void {
+    const rng = this.inspectorEl.querySelector<HTMLInputElement>(`#rng-${id}`);
+    const num = this.inspectorEl.querySelector<HTMLInputElement>(`#num-${id}`);
+    if (rng) {
+      const min = Number(rng.min);
+      const max = Number(rng.max);
+      rng.value = String(Math.max(min, Math.min(max, value)));
+    }
+    if (num) {
+      num.value = fmtNum(value, decimals);
+    }
+  }
+
+  private getCanvasDragHint(): { mode: 'orbit' | 'point' | 'scrub' | 'none'; label: string } {
+    const g = this.doc.activeGenerator;
+    if (g === 'globe') {
+      if (this.doc.params.globe.projection === 'interrupted') {
+        return { mode: 'none', label: 'SPACE PAN' };
+      }
+      return { mode: 'orbit', label: 'DRAG TO ORBIT · SPACE PAN' };
+    }
+    if (g === 'tunnel') return { mode: 'point', label: 'DRAG VANISHING PT · SPACE PAN' };
+    if (g === 'mesh') return { mode: 'orbit', label: 'DRAG TO ORBIT · SPACE PAN' };
+    if (g === 'radar') return { mode: 'point', label: 'DRAG SWEEP / TARGET · SPACE PAN' };
+    if (g === 'signal') return { mode: 'scrub', label: 'DRAG TO SCRUB PHASE · SPACE PAN' };
+    return { mode: 'scrub', label: 'DRAG TO SCRUB TWIST · SPACE PAN' };
+  }
+
+  private initCanvasInteraction(): void {
+    let activeDrag = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    let origA = 0;
+    let origB = 0;
+
+    window.addEventListener('keydown', (ev) => {
+      if (ev.code === 'Space' && !isEditableTarget(ev.target)) this.spacePressed = true;
+    });
+    window.addEventListener('keyup', (ev) => {
+      if (ev.code === 'Space') this.spacePressed = false;
+    });
+
+    const applyDirectPoint = (ev: PointerEvent) => {
+      const rect = this.surfaceEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = (ev.clientX - rect.left) / rect.width - 0.5;
+      const ny = (ev.clientY - rect.top) / rect.height - 0.5;
+
+      if (this.doc.activeGenerator === 'tunnel') {
+        const vx = Math.round(Math.max(-0.42, Math.min(0.42, nx)) * 100) / 100;
+        const vy = Math.round(Math.max(-0.42, Math.min(0.42, ny)) * 100) / 100;
+        this.doc.params.tunnel.vanishX = vx;
+        this.doc.params.tunnel.vanishY = vy;
+        this.syncSliderInPlace('t-vx', vx, 2);
+        this.syncSliderInPlace('t-vy', vy, 2);
+      } else if (this.doc.activeGenerator === 'radar') {
+        const p = this.doc.params.radar;
+        const deg = Math.round((((Math.atan2(ny, nx) * 180) / Math.PI) + 90 + 360) % 360);
+        p.sweepAngle = deg;
+        this.syncSliderInPlace('r-angle', deg, 0);
+        if (p.mode !== 'polar') {
+          const dist = Math.round(Math.min(0.45, Math.hypot(nx, ny) * 1.15) * 100) / 100;
+          p.offset = dist;
+          this.syncSliderInPlace('r-offset', dist, 2);
+        }
+      }
+      this.renderSvgOnly();
+    };
+
+    this.surfaceEl.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0 || this.spacePressed) return;
+      const hint = this.getCanvasDragHint();
+      if (hint.mode === 'none') return;
+
+      ev.preventDefault();
+      ev.stopPropagation();
+      activeDrag = true;
+      moved = false;
+      startX = ev.clientX;
+      startY = ev.clientY;
+      this.surfaceEl.classList.add('is-dragging');
+      this.surfaceEl.setPointerCapture(ev.pointerId);
+
+      const g = this.doc.activeGenerator;
+      if (g === 'globe') {
+        origA = this.doc.params.globe.tiltY;
+        origB = this.doc.params.globe.tiltX;
+      } else if (g === 'mesh') {
+        origA = this.doc.params.mesh.yaw;
+        origB = this.doc.params.mesh.pitch;
+      } else if (g === 'signal') {
+        origA = this.doc.params.signal.phase;
+      } else if (g === 'vortex') {
+        origA = this.doc.params.vortex.twist;
+      } else if (g === 'tunnel' || g === 'radar') {
+        moved = true;
+        applyDirectPoint(ev);
+      }
+    });
+
+    this.surfaceEl.addEventListener('pointermove', (ev) => {
+      if (!activeDrag) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+
+      const g = this.doc.activeGenerator;
+      if (g === 'globe') {
+        const p = this.doc.params.globe;
+        p.tiltY = Math.round(Math.max(-180, Math.min(180, origA + dx * 0.45)));
+        this.syncSliderInPlace('g-tilty', p.tiltY, 0);
+        if (p.projection === 'orthographic' || p.projection === 'armillary') {
+          p.tiltX = Math.round(Math.max(-75, Math.min(75, origB - dy * 0.35)));
+          this.syncSliderInPlace('g-tiltx', p.tiltX, 0);
+        }
+        this.renderSvgOnly();
+      } else if (g === 'mesh') {
+        const p = this.doc.params.mesh;
+        p.yaw = Math.round(Math.max(-180, Math.min(180, origA + dx * 0.45)));
+        p.pitch = Math.round(Math.max(10, Math.min(80, origB + dy * 0.3)));
+        this.syncSliderInPlace('m-yaw', p.yaw, 0);
+        this.syncSliderInPlace('m-pitch', p.pitch, 0);
+        this.renderSvgOnly();
+      } else if (g === 'tunnel' || g === 'radar') {
+        applyDirectPoint(ev);
+      } else if (g === 'signal') {
+        const next = Math.round((origA + dx * 0.65 + 720) % 360);
+        this.doc.params.signal.phase = next;
+        this.syncSliderInPlace('s-phase', next, 0);
+        this.renderSvgOnly();
+      } else if (g === 'vortex') {
+        const next = Math.round(Math.max(-180, Math.min(180, origA + dx * 0.55)));
+        this.doc.params.vortex.twist = next;
+        this.syncSliderInPlace('v-twist', next, 0);
+        this.renderSvgOnly();
+      }
+    });
+
+    const endDrag = (ev: PointerEvent) => {
+      if (!activeDrag) return;
+      activeDrag = false;
+      this.surfaceEl.classList.remove('is-dragging');
+      if (this.surfaceEl.hasPointerCapture(ev.pointerId)) {
+        this.surfaceEl.releasePointerCapture(ev.pointerId);
+      }
+      if (moved) {
+        this.pushHistorySnapshot();
+      }
+    };
+
+    this.surfaceEl.addEventListener('pointerup', endDrag);
+    this.surfaceEl.addEventListener('pointercancel', endDrag);
   }
 
   private bindGlobalEvents(): void {
@@ -560,6 +738,10 @@ export class GeometerApp {
     const isAlpha = this.lastBuild.colors.paper === null;
     this.surfaceEl.classList.toggle('is-alpha', isAlpha);
     this.surfaceEl.classList.toggle('alpha-light-check', isAlpha && isDarkHex(this.lastBuild.colors.ink));
+    this.alphaBtn?.classList.toggle('active', isAlpha);
+
+    const dragHint = this.getCanvasDragHint();
+    this.surfaceEl.dataset.dragMode = dragHint.mode;
     this.svgHostEl.innerHTML = this.lastBuild.svg;
 
     if (prevW !== this.lastBuild.width || prevH !== this.lastBuild.height) {
@@ -570,7 +752,7 @@ export class GeometerApp {
     this.statusLeftEl.innerHTML = `<strong>${genMeta.code} ${genMeta.label}</strong> · ${esc(
       this.lastBuild.metaLabel
     )} · ${this.lastBuild.width}×${this.lastBuild.height}px · ${this.lastBuild.elementCount} VECTORS`;
-    this.statusRightEl.textContent = `[1–6] MODE · [R] SHUFFLE · [0] FIT · SPACE PAN`;
+    this.statusRightEl.textContent = `${dragHint.label} · [1–6] MODE · [R] SHUFFLE · [0] FIT`;
   }
 
   private renderInspector(): void {
@@ -665,6 +847,12 @@ export class GeometerApp {
           <button type="button" class="seg-opt ${p.projection === 'azimuthal' ? 'active' : ''}" data-globe-proj="azimuthal">AZIMUTHAL</button>
           <button type="button" class="seg-opt ${p.projection === 'armillary' ? 'active' : ''}" data-globe-proj="armillary">ARMILLARY</button>
         </div>
+        <div class="param-top"><span>SURFACE MASS</span></div>
+        <div class="seg-grid">
+          <button type="button" class="seg-opt ${p.surfaceFill === 'wire' ? 'active' : ''}" data-globe-fill="wire">WIRE</button>
+          <button type="button" class="seg-opt ${p.surfaceFill === 'checker' ? 'active' : ''}" data-globe-fill="checker">CHECKER</button>
+          <button type="button" class="seg-opt ${p.surfaceFill === 'crescent' ? 'active' : ''}" data-globe-fill="crescent">CRESCENT</button>
+        </div>
         ${renderSliderHtml({ id: 'g-meridians', label: 'MERIDIANS', value: p.meridians, min: 4, max: 32, hardMin: 2, hardMax: 72, step: 1 })}
         ${renderSliderHtml({ id: 'g-parallels', label: 'PARALLELS', value: p.parallels, min: 3, max: 20, hardMin: 2, hardMax: 48, step: 1 })}
         ${isInterrupted ? renderSliderHtml({ id: 'g-lobes', label: 'MAP LOBES', value: p.lobes, min: 3, max: 8, hardMin: 2, hardMax: 12, step: 1 }) : ''}
@@ -707,6 +895,7 @@ export class GeometerApp {
         ${renderSliderHtml({ id: 't-twist', label: 'AXIAL TWIST', value: p.twist, min: -90, max: 90, hardMin: -270, hardMax: 270, step: 1, unit: '°' })}
         ${renderSliderHtml({ id: 't-mouth', label: 'FRAME SPREAD', value: p.mouthScale, min: 0.6, max: 1.35, hardMin: 0.4, hardMax: 1.8, step: 0.02, decimals: 2 })}
         ${renderToggleHtml('t-checker', 'CHECKERBOARD CELLS', p.checkerFill)}
+        ${renderToggleHtml('t-solidcore', 'BLACKOUT CORE', p.solidCore)}
         ${renderToggleHtml('t-accent', 'SPOT CORE / HORIZON', p.accentCore)}
         ${this.renderPresetStrip('tunnel')}
       `;
@@ -753,6 +942,7 @@ export class GeometerApp {
         ${renderSliderHtml({ id: 's-damp', label: p.mode === 'wavefield' ? 'EDGE FALLOFF' : 'DAMPING DECAY', value: p.damping, min: 0, max: 3.0, hardMin: 0, hardMax: 6.0, step: 0.05, decimals: 2 })}
         ${renderSliderHtml({ id: 's-phase', label: 'PHASE SHIFT', value: p.phase, min: 0, max: 360, hardMin: -360, hardMax: 720, step: 1, unit: '°' })}
         ${renderSliderHtml({ id: 's-mod', label: 'MODULATION', value: p.modulation, min: 0, max: 1.0, hardMin: 0, hardMax: 2.0, step: 0.02, decimals: 2 })}
+        ${renderToggleHtml('s-filled', 'SOLID SILHOUETTE', p.filledTrace)}
         ${renderToggleHtml('s-grat', 'TECHNICAL GRATICULE', p.graticule)}
         ${renderToggleHtml('s-accent', 'SPOT ENVELOPE / PEAK', p.accentPeak)}
         ${this.renderPresetStrip('signal')}
@@ -898,6 +1088,13 @@ export class GeometerApp {
           commit();
         });
       });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-globe-fill]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.surfaceFill = b.dataset.globeFill as typeof p.surfaceFill;
+          this.renderAll();
+          commit();
+        });
+      });
       this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-globe-back]').forEach((b) => {
         b.addEventListener('click', () => {
           p.backface = b.dataset.globeBack as typeof p.backface;
@@ -941,6 +1138,7 @@ export class GeometerApp {
       bindSlider(this.inspectorEl, { id: 't-twist', min: -90, max: 90, hardMin: -270, hardMax: 270, step: 1 }, (v) => { p.twist = v; live(); }, commit);
       bindSlider(this.inspectorEl, { id: 't-mouth', min: 0.6, max: 1.35, hardMin: 0.4, hardMax: 1.8, step: 0.02, decimals: 2 }, (v) => { p.mouthScale = v; live(); }, commit);
       this.bindCheck('t-checker', (c) => { p.checkerFill = c; live(); commit(); });
+      this.bindCheck('t-solidcore', (c) => { p.solidCore = c; live(); commit(); });
       this.bindCheck('t-accent', (c) => { p.accentCore = c; live(); commit(); });
     } else if (id === 'mesh') {
       const p = this.doc.params.mesh;
@@ -981,6 +1179,7 @@ export class GeometerApp {
       bindSlider(this.inspectorEl, { id: 's-damp', min: 0, max: 3.0, hardMin: 0, hardMax: 6.0, step: 0.05, decimals: 2 }, (v) => { p.damping = v; live(); }, commit);
       bindSlider(this.inspectorEl, { id: 's-phase', min: 0, max: 360, hardMin: -360, hardMax: 720, step: 1 }, (v) => { p.phase = v; live(); }, commit);
       bindSlider(this.inspectorEl, { id: 's-mod', min: 0, max: 1.0, hardMin: 0, hardMax: 2.0, step: 0.02, decimals: 2 }, (v) => { p.modulation = v; live(); }, commit);
+      this.bindCheck('s-filled', (c) => { p.filledTrace = c; live(); commit(); });
       this.bindCheck('s-grat', (c) => { p.graticule = c; live(); commit(); });
       this.bindCheck('s-accent', (c) => { p.accentPeak = c; live(); commit(); });
     } else if (id === 'radar') {

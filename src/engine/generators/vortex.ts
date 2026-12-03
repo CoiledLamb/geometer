@@ -1,6 +1,6 @@
 import { PRNG } from 'mimeographist/core';
 import type { GeneratedLayers, VortexParams } from '../../types';
-import { DEG, f, GeneratorContext, lerp, polylineToD, Vec2 } from '../math';
+import { circleArcD, DEG, f, GeneratorContext, lerp, polylineToD, Vec2 } from '../math';
 
 function annularSectorD(
   cx: number,
@@ -12,7 +12,6 @@ function annularSectorD(
   a10: number,
   a11: number
 ): string {
-  // Sample smoothly along radial edges when twisted so spiral arcs stay razor-clean
   const steps = 6;
   const pts: Vec2[] = [];
   for (let i = 0; i <= steps; i++) {
@@ -59,10 +58,9 @@ function addStampBorder(
   reticle.push(
     `<rect x="${f(x0)}" y="${f(y0)}" width="${f(size)}" height="${f(
       size
-    )}" fill="none" stroke="${ink}" stroke-width="${f(sw * 1.3)}"/>`
+    )}" fill="none" stroke="${ink}" stroke-width="${f(sw * 1.35)}"/>`
   );
 
-  // Corner registration targets
   const corners: [number, number][] = [
     [x0, y0],
     [x0 + size, y0],
@@ -84,6 +82,7 @@ function addStampBorder(
 }
 
 export function generateVortex(params: VortexParams, ctx: GeneratorContext): GeneratedLayers {
+  const defs: string[] = [];
   const grid: string[] = [];
   const primary: string[] = [];
   const accent: string[] = [];
@@ -93,7 +92,7 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
   const rng = new PRNG(`vortex:${seed}`);
   const sectors = Math.max(4, Math.round(params.sectors));
   const tiers = Math.max(2, Math.round(params.tiers));
-  const rMax = radius * 0.88;
+  const rMax = radius * 0.86;
   const rCore = rMax * Math.max(0.02, Math.min(0.6, params.coreRatio));
   const twistRad = params.twist * DEG;
   const exp = Math.pow(2.2, params.warp);
@@ -129,11 +128,10 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       }
     }
 
-    // Crisp outer rim & inner aperture ring
     primary.push(
       `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(rMax)}" fill="none" stroke="${
         colors.ink
-      }" stroke-width="${f(sw * 1.4)}"/>`,
+      }" stroke-width="${f(sw * 1.45)}"/>`,
       `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(rCore)}" fill="none" stroke="${
         params.accentBand ? colors.spot : colors.ink
       }" stroke-width="${f(sw * 1.25)}"/>`
@@ -144,6 +142,7 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
     }
 
     return {
+      defs,
       grid,
       primary,
       accent,
@@ -179,7 +178,6 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       );
     }
 
-    // Stepped concentric aperture rings slicing through the burst
     const ringCount = Math.max(1, Math.min(6, Math.round(tiers * 0.35)));
     for (let k = 0; k < ringCount; k++) {
       const rk = lerp(rCore * 1.15, rMax * 0.92, k / Math.max(1, ringCount));
@@ -205,6 +203,7 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
     }
 
     return {
+      defs,
       grid,
       primary,
       accent,
@@ -213,91 +212,220 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
     };
   }
 
-  // MODULAR BRUTALIST EMBLEM / GRAPHIC STAMP
+  // MODULAR BRUTALIST EMBLEM FOUNDRY (4 architectural stamp archetypes driven by seed + params)
   const sym = Math.max(3, Math.min(12, Math.round(sectors / 2)));
   const stepA = (Math.PI * 2) / sym;
   const rotOff = twistRad * 0.5;
-  const motifType = rng.int(0, 2);
+  const archetype = rng.int(0, 3);
+  const archNames = ['ECLIPSE STAMP', 'TURRET SEAL', 'HATCHED BADGE', 'MONOLITH RING'];
 
-  // Outer chamfered architectural frame polygon
-  const outerPoly: Vec2[] = [];
-  for (let i = 0; i < sym; i++) {
-    const a = rotOff + i * stepA;
-    outerPoly.push({ x: cx + Math.cos(a) * rMax, y: cy + Math.sin(a) * rMax });
-  }
-  primary.push(
-    `<path d="${polylineToD(outerPoly, true)}" fill="none" stroke="${colors.ink}" stroke-width="${f(
-      sw * 2.1
-    )}"/>`
-  );
+  if (archetype === 0) {
+    // SPLIT-DISC ECLIPSE & SWISS CROSSBARS
+    const outerR = rMax * 0.96;
+    const midR = lerp(rCore, outerR, 0.58);
+    const a0 = rotOff - Math.PI * 0.5;
+    const a1 = a0 + Math.PI;
 
-  // Layered concentric geometric modules
-  const moduleTiers = Math.max(2, Math.min(7, Math.round(tiers * 0.45)));
-  for (let t = 0; t < moduleTiers; t++) {
-    const u0 = t / moduleTiers;
-    const u1 = (t + 0.72) / moduleTiers;
-    const r0 = lerp(Math.max(rCore, rMax * 0.16), rMax * 0.9, u0);
-    const r1 = lerp(Math.max(rCore, rMax * 0.16), rMax * 0.9, u1);
-    const useFill = (t + motifType) % 2 === 0;
-    const isSpot = params.accentBand && t === Math.floor(moduleTiers * 0.5);
-    const col = isSpot ? colors.spot : colors.ink;
+    // Bold half-disc eclipse silhouette
+    const sx = cx + Math.cos(a0) * outerR;
+    const sy = cy + Math.sin(a0) * outerR;
+    const ex = cx + Math.cos(a1) * outerR;
+    const ey = cy + Math.sin(a1) * outerR;
+    primary.push(
+      `<path d="M${f(sx)} ${f(sy)}A${f(outerR)} ${f(outerR)} 0 0 1 ${f(ex)} ${f(ey)}Z" fill="${
+        colors.ink
+      }"/>`,
+      `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(outerR)}" fill="none" stroke="${
+        colors.ink
+      }" stroke-width="${f(sw * 2.2)}"/>`,
+      `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(midR)}" fill="none" stroke="${
+        colors.ink
+      }" stroke-width="${f(sw * 1.4)}"/>`
+    );
 
-    for (let s = 0; s < sym; s++) {
-      if (t % 2 === 1 && s % 2 === 1 && sym % 2 === 0) continue;
-      const aMid = rotOff + s * stepA + (t % 2 === 1 ? stepA * 0.5 : 0);
-      const halfSpan = stepA * 0.46 * params.duty;
-      const d = annularSectorD(
-        cx,
-        cy,
-        r0,
-        r1,
-        aMid - halfSpan,
-        aMid + halfSpan,
-        aMid - halfSpan * (0.65 + params.warp * 0.35),
-        aMid + halfSpan * (0.65 + params.warp * 0.35)
+    // Opposite-side Swiss structural bars
+    const barCount = Math.max(3, Math.min(8, Math.round(tiers * 0.45)));
+    for (let i = 0; i < barCount; i++) {
+      const u = (i + 0.5) / barCount;
+      const barY = lerp(cy - midR * 0.82, cy + midR * 0.82, u);
+      const chord = Math.sqrt(Math.max(0, midR * midR - Math.pow(barY - cy, 2)));
+      const barH = Math.max(sw * 1.6, (midR * 1.35 / barCount) * params.duty);
+      const xStart = cx - chord;
+      const wBar = chord * 0.92;
+      const isSpot = params.accentBand && i === Math.floor(barCount * 0.5);
+      (isSpot ? accent : primary).push(
+        `<rect x="${f(xStart)}" y="${f(barY - barH * 0.5)}" width="${f(wBar)}" height="${f(
+          barH
+        )}" fill="${isSpot ? colors.spot : colors.ink}"/>`
       );
-      if (useFill) {
-        (isSpot ? accent : primary).push(`<path d="${d}" fill="${col}"/>`);
+    }
+
+    // Precision crosshair & offset spot eclipse disc
+    const offX = cx + Math.cos(rotOff) * rCore * 1.1;
+    const offY = cy + Math.sin(rotOff) * rCore * 1.1;
+    accent.push(
+      `<circle cx="${f(offX)}" cy="${f(offY)}" r="${f(Math.max(16, rCore * 0.95))}" fill="${
+        params.accentBand ? colors.spot : colors.ink
+      }"/>`,
+      `<path d="M${f(cx - outerR * 1.04)} ${f(cy)}H${f(cx + outerR * 1.04)}M${f(cx)} ${f(
+        cy - outerR * 1.04
+      )}V${f(cy + outerR * 1.04)}" fill="none" stroke="${
+        params.accentBand ? colors.spot : colors.ink
+      }" stroke-width="${f(sw * 1.1)}"/>`
+    );
+  } else if (archetype === 2) {
+    // DIAGONAL-HATCHED QUADRANT STAMP (true vector hatch clipped to alternating sectors!)
+    const hatchId = `geo-emblem-hatch-${seed.replace(/[^a-z0-9]/gi, '')}`;
+    const hatchSectors: string[] = [];
+    for (let s = 0; s < sym; s++) {
+      const aMid = rotOff + s * stepA;
+      const halfSpan = stepA * 0.45 * params.duty;
+      const d = annularSectorD(cx, cy, rCore, rMax * 0.92, aMid - halfSpan, aMid + halfSpan, aMid - halfSpan, aMid + halfSpan);
+      if (s % 2 === 0) {
+        hatchSectors.push(`<path d="${d}"/>`);
+        primary.push(`<path d="${d}" fill="none" stroke="${colors.ink}" stroke-width="${f(sw * 1.5)}"/>`);
       } else {
+        const isSpot = params.accentBand && s === 1;
         (isSpot ? accent : primary).push(
-          `<path d="${d}" fill="none" stroke="${col}" stroke-width="${f(sw * 1.35)}"/>`
+          `<path d="${d}" fill="${isSpot ? colors.spot : colors.ink}"/>`
         );
       }
     }
-  }
+    defs.push(`<clipPath id="${hatchId}">${hatchSectors.join('')}</clipPath>`);
 
-  // Structural radial crossbars & core insignia
-  for (let s = 0; s < sym; s++) {
-    const a = rotOff + s * stepA;
-    grid.push(
-      `<line x1="${f(cx + Math.cos(a) * rCore)}" y1="${f(cy + Math.sin(a) * rCore)}" x2="${f(
-        cx + Math.cos(a) * rMax
-      )}" y2="${f(cy + Math.sin(a) * rMax)}" stroke="${colors.ink}" stroke-width="${f(
-        sw * 0.9
+    const step = Math.max(8, (rMax * 2) / Math.max(14, tiers * 2.4));
+    const hatchLines: string[] = [];
+    for (let offset = -rMax * 2; offset <= rMax * 2; offset += step) {
+      hatchLines.push(
+        `<line x1="${f(cx + offset - rMax)}" y1="${f(cy - rMax)}" x2="${f(
+          cx + offset + rMax
+        )}" y2="${f(cy + rMax)}" stroke="${colors.ink}" stroke-width="${f(sw * 1.05)}"/>`
+      );
+    }
+    grid.push(`<g clip-path="url(#${hatchId})">${hatchLines.join('')}</g>`);
+
+    primary.push(
+      `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(rMax)}" fill="none" stroke="${
+        colors.ink
+      }" stroke-width="${f(sw * 2.1)}"/>`,
+      `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(rCore)}" fill="none" stroke="${
+        params.accentBand ? colors.spot : colors.ink
+      }" stroke-width="${f(sw * 1.7)}"/>`
+    );
+  } else if (archetype === 3) {
+    // CONSTRUCTIVIST MONOLITH RING (heavy counterweight arcs + alignment crosshairs)
+    const bandCount = Math.max(3, Math.min(6, Math.round(tiers * 0.4)));
+    for (let b = 0; b < bandCount; b++) {
+      const r0 = lerp(Math.max(rCore, rMax * 0.2), rMax * 0.88, b / bandCount);
+      const r1 = r0 + (rMax * 0.58 / bandCount) * params.duty;
+      const aStart = rotOff + rng.range(0, Math.PI * 2);
+      const span = Math.PI * (0.45 + rng.next() * 0.95);
+      const d = annularSectorD(cx, cy, r0, r1, aStart, aStart + span, aStart, aStart + span);
+      const isSpot = params.accentBand && b === bandCount - 1;
+      (isSpot ? accent : primary).push(`<path d="${d}" fill="${isSpot ? colors.spot : colors.ink}"/>`);
+      grid.push(
+        `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f((r0 + r1) * 0.5)}" fill="none" stroke="${
+          colors.ink
+        }" stroke-width="${f(sw * 0.65)}" stroke-dasharray="4 6" opacity="0.65"/>`
+      );
+    }
+    // Diagonal alignment bar + registration pip
+    const barA = rotOff + Math.PI * 0.25;
+    const bx = Math.cos(barA) * rMax * 1.04;
+    const by = Math.sin(barA) * rMax * 1.04;
+    accent.push(
+      `<line x1="${f(cx - bx)}" y1="${f(cy - by)}" x2="${f(cx + bx)}" y2="${f(
+        cy + by
+      )}" stroke="${params.accentBand ? colors.spot : colors.ink}" stroke-width="${f(sw * 1.4)}"/>`,
+      `<circle cx="${f(cx + bx * 0.82)}" cy="${f(cy + by * 0.82)}" r="${f(sw * 3.4)}" fill="${
+        params.accentBand ? colors.spot : colors.ink
+      }"/>`
+    );
+    primary.push(
+      `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(rMax)}" fill="none" stroke="${
+        colors.ink
+      }" stroke-width="${f(sw * 1.5)}"/>`
+    );
+  } else {
+    // INTERLOCKING TURRET / CHAMFERED GEOMETRIC SEAL
+    const outerPoly: Vec2[] = [];
+    for (let i = 0; i < sym; i++) {
+      const a = rotOff + i * stepA;
+      outerPoly.push({ x: cx + Math.cos(a) * rMax, y: cy + Math.sin(a) * rMax });
+    }
+    primary.push(
+      `<path d="${polylineToD(outerPoly, true)}" fill="none" stroke="${colors.ink}" stroke-width="${f(
+        sw * 2.1
       )}"/>`
     );
-  }
 
-  const coreCol = params.accentBand ? colors.spot : colors.ink;
-  const innerR = Math.max(16, rCore * 0.9);
-  accent.push(
-    `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(innerR)}" fill="none" stroke="${coreCol}" stroke-width="${f(
-      sw * 1.8
-    )}"/>`,
-    `<path d="M${f(cx - innerR * 0.65)} ${f(cy)}H${f(cx + innerR * 0.65)}M${f(cx)} ${f(
-      cy - innerR * 0.65
-    )}V${f(cy + innerR * 0.65)}" fill="none" stroke="${coreCol}" stroke-width="${f(sw * 1.4)}"/>`
-  );
+    const moduleTiers = Math.max(2, Math.min(7, Math.round(tiers * 0.45)));
+    for (let t = 0; t < moduleTiers; t++) {
+      const u0 = t / moduleTiers;
+      const u1 = (t + 0.72) / moduleTiers;
+      const r0 = lerp(Math.max(rCore, rMax * 0.16), rMax * 0.9, u0);
+      const r1 = lerp(Math.max(rCore, rMax * 0.16), rMax * 0.9, u1);
+      const useFill = t % 2 === 0;
+      const isSpot = params.accentBand && t === Math.floor(moduleTiers * 0.5);
+      const col = isSpot ? colors.spot : colors.ink;
+
+      for (let s = 0; s < sym; s++) {
+        if (t % 2 === 1 && s % 2 === 1 && sym % 2 === 0) continue;
+        const aMid = rotOff + s * stepA + (t % 2 === 1 ? stepA * 0.5 : 0);
+        const halfSpan = stepA * 0.46 * params.duty;
+        const d = annularSectorD(
+          cx,
+          cy,
+          r0,
+          r1,
+          aMid - halfSpan,
+          aMid + halfSpan,
+          aMid - halfSpan * (0.65 + params.warp * 0.35),
+          aMid + halfSpan * (0.65 + params.warp * 0.35)
+        );
+        if (useFill) {
+          (isSpot ? accent : primary).push(`<path d="${d}" fill="${col}"/>`);
+        } else {
+          (isSpot ? accent : primary).push(
+            `<path d="${d}" fill="none" stroke="${col}" stroke-width="${f(sw * 1.35)}"/>`
+          );
+        }
+      }
+    }
+
+    for (let s = 0; s < sym; s++) {
+      const a = rotOff + s * stepA;
+      grid.push(
+        `<line x1="${f(cx + Math.cos(a) * rCore)}" y1="${f(cy + Math.sin(a) * rCore)}" x2="${f(
+          cx + Math.cos(a) * rMax
+        )}" y2="${f(cy + Math.sin(a) * rMax)}" stroke="${colors.ink}" stroke-width="${f(
+          sw * 0.9
+        )}"/>`
+      );
+    }
+
+    const coreCol = params.accentBand ? colors.spot : colors.ink;
+    const innerR = Math.max(16, rCore * 0.9);
+    accent.push(
+      `<path d="${circleArcD(cx, cy, innerR, rotOff, rotOff + Math.PI * 1.5)}" fill="none" stroke="${coreCol}" stroke-width="${f(
+        sw * 2.0
+      )}"/>`,
+      `<path d="M${f(cx - innerR * 0.65)} ${f(cy)}H${f(cx + innerR * 0.65)}M${f(cx)} ${f(
+        cy - innerR * 0.65
+      )}V${f(cy + innerR * 0.65)}" fill="none" stroke="${coreCol}" stroke-width="${f(sw * 1.4)}"/>`
+    );
+  }
 
   if (params.stampFrame) {
     addStampBorder(reticle, cx, cy, rMax, sw, colors.ink, colors.spot, params.accentBand);
   }
 
   return {
+    defs,
     grid,
     primary,
     accent,
     reticle,
-    metaLabel: `EMBLEM ${sym}-FOLD`,
+    metaLabel: `${archNames[archetype]} ${sym}-FOLD`,
   };
 }

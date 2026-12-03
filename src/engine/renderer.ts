@@ -166,10 +166,12 @@ export function buildGeometerSvg(doc: GeometerDocument): BuiltSvgResult {
 
   const frameGroup = wrapGroup('layer-frame', frameEls);
 
+  const extraDefs = layers.defs && layers.defs.length > 0 ? `\n    ${layers.defs.join('\n    ')}` : '';
+
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
     `  <title>GEOMETER — ${escapeXml(layers.metaLabel)} (${escapeXml(ctx.seed)})</title>`,
-    `  <defs><clipPath id="${clipId}"><rect x="0" y="0" width="${width}" height="${height}"/></clipPath></defs>`,
+    `  <defs>\n    <clipPath id="${clipId}"><rect x="0" y="0" width="${width}" height="${height}"/></clipPath>${extraDefs}\n  </defs>`,
     groundLayer,
     `  <g id="layer-graphic" clip-path="url(#${clipId})">`,
     contentGroups,

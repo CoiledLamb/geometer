@@ -294,6 +294,23 @@
   transform-origin: center center;
   box-shadow: var(--frame-shadow);
   background: var(--bg-app);
+  touch-action: none;
+}
+
+.geo-surface[data-drag-mode='orbit'] {
+  cursor: grab;
+}
+
+.geo-surface[data-drag-mode='orbit'].is-dragging {
+  cursor: grabbing;
+}
+
+.geo-surface[data-drag-mode='point'] {
+  cursor: crosshair;
+}
+
+.geo-surface[data-drag-mode='scrub'] {
+  cursor: ew-resize;
 }
 
 .geo-surface.is-alpha {

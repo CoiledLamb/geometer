@@ -10,12 +10,13 @@ interface ProjectedQuad {
 }
 
 export function generateMesh(params: MeshParams, ctx: GeneratorContext): GeneratedLayers {
+  const defs: string[] = [];
   const grid: string[] = [];
   const primary: string[] = [];
   const accent: string[] = [];
   const reticle: string[] = [];
 
-  const { cx, cy, radius, strokeWidth: sw, colors, seed } = ctx;
+  const { width, height, cx, cy, radius, strokeWidth: sw, colors, seed } = ctx;
   const rng = new PRNG(`mesh:${seed}`);
   const noise = new Noise2D(`mesh-n:${seed}`);
   const cols = Math.max(4, Math.round(params.cols));
@@ -39,7 +40,6 @@ export function generateMesh(params: MeshParams, ctx: GeneratorContext): Generat
     };
   };
 
-  const paperBack = colors.paper ?? colors.paperSolid;
   const quads: ProjectedQuad[] = [];
   const rowPaths: Vec2[][] = [];
   const colPaths: Vec2[][] = Array.from({ length: cols + 1 }, () => []);
@@ -100,7 +100,6 @@ export function generateMesh(params: MeshParams, ctx: GeneratorContext): Generat
       }
     }
   } else if (params.surface === 'ribbon') {
-    // Parametric Twisted Möbius / Architectural Ribbon
     const scaleR = radius * 0.84;
     const uSteps = Math.max(16, cols * 2);
     const vSteps = Math.max(4, Math.min(20, Math.round(rows * 0.5)));
@@ -118,8 +117,7 @@ export function generateMesh(params: MeshParams, ctx: GeneratorContext): Generat
         const x = rad * Math.cos(t);
         const z = rad * Math.sin(t);
         const y = s * Math.sin(halfA) + Math.cos(t * Math.max(1, Math.round(freq))) * amp * 0.12;
-        const pr = project({ x, y, z }, scaleR);
-        line.push(pr);
+        line.push(project({ x, y, z }, scaleR));
       }
       gridProj.push(line);
     }
@@ -149,7 +147,6 @@ export function generateMesh(params: MeshParams, ctx: GeneratorContext): Generat
       colPaths.push(gridProj[i].map((pt) => pt.p));
     }
   } else {
-    // Parametric 3D Torus Wireform
     const scaleR = radius * 0.8;
     const majorR = 0.72;
     const minorR = 0.24 + amp * 0.2;
@@ -215,33 +212,67 @@ export function generateMesh(params: MeshParams, ctx: GeneratorContext): Generat
       );
     }
   } else {
-    // Painter's algorithm back-to-front sorting for crisp occlusion / checker quads
     quads.sort((a, b) => a.z - b.z);
-    for (const q of quads) {
-      const fill =
-        params.fillMode === 'checker'
-          ? q.checker
-            ? colors.ink
-            : paperBack
-          : paperBack;
-      const stroke = colors.ink;
-      primary.push(
-        `<path d="${quadToD(q.pts[0], q.pts[1], q.pts[2], q.pts[3])}" fill="${fill}" stroke="${stroke}" stroke-width="${f(
-          sw * 0.75
-        )}" stroke-linejoin="round"/>`
+    if (colors.paper !== null) {
+      // Opaque paper mode: crisp back-to-front painter's quads
+      const paperBack = colors.paper;
+      for (const q of quads) {
+        const fill = params.fillMode === 'checker' ? (q.checker ? colors.ink : paperBack) : paperBack;
+        primary.push(
+          `<path d="${quadToD(q.pts[0], q.pts[1], q.pts[2], q.pts[3])}" fill="${fill}" stroke="${
+            colors.ink
+          }" stroke-width="${f(sw * 0.75)}" stroke-linejoin="round"/>`
+        );
+      }
+    } else {
+      // Transparent alpha ground: true SVG <mask> depth-band knockouts so zero opaque paper ever renders!
+      const bandCount = Math.min(14, Math.max(4, Math.ceil(quads.length / 36)));
+      const bands: ProjectedQuad[][] = Array.from({ length: bandCount }, () => []);
+      for (let i = 0; i < quads.length; i++) {
+        const b = Math.min(bandCount - 1, Math.floor((i / quads.length) * bandCount));
+        bands[b].push(quads[i]);
+      }
+
+      const bandSilhouettes = bands.map((band) =>
+        band.map((q) => quadToD(q.pts[0], q.pts[1], q.pts[2], q.pts[3])).join(' ')
       );
+
+      for (let b = 0; b < bandCount; b++) {
+        const band = bands[b];
+        if (band.length === 0) continue;
+        const innerPaths = band
+          .map((q) => {
+            const fill = params.fillMode === 'checker' && q.checker ? colors.ink : 'none';
+            return `<path d="${quadToD(q.pts[0], q.pts[1], q.pts[2], q.pts[3])}" fill="${fill}" stroke="${
+              colors.ink
+            }" stroke-width="${f(sw * 0.78)}" stroke-linejoin="round"/>`;
+          })
+          .join('');
+
+        if (b < bandCount - 1) {
+          const maskId = `geo-mesh-occ-${b}`;
+          const nearerD = bandSilhouettes.slice(b + 1).filter(Boolean).join(' ');
+          defs.push(
+            `<mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${width}" height="${height}" fill="white"/><path d="${nearerD}" fill="black"/></mask>`
+          );
+          primary.push(`<g mask="url(#${maskId})">${innerPaths}</g>`);
+        } else {
+          primary.push(`<g>${innerPaths}</g>`);
+        }
+      }
     }
   }
 
   if (params.accentContour && peakRidge.length >= 2) {
     accent.push(
       `<path d="${polylineToD(peakRidge)}" fill="none" stroke="${colors.spot}" stroke-width="${f(
-        sw * 1.75
+        sw * 1.8
       )}" stroke-linecap="round" stroke-linejoin="round"/>`
     );
   }
 
   return {
+    defs,
     grid,
     primary,
     accent,

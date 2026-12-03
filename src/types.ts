@@ -8,6 +8,7 @@ export type PlateFrameStyle = 'none' | 'hairline' | 'crops' | 'spec-plate';
 
 export interface GlobeParams {
   projection: 'orthographic' | 'interrupted' | 'azimuthal' | 'armillary';
+  surfaceFill: 'wire' | 'checker' | 'crescent';
   meridians: number;
   parallels: number;
   tiltX: number;
@@ -32,6 +33,7 @@ export interface TunnelParams {
   aperture: number;
   twist: number;
   checkerFill: boolean;
+  solidCore: boolean;
   accentCore: boolean;
 }
 
@@ -56,6 +58,7 @@ export interface SignalParams {
   damping: number;
   phase: number;
   modulation: number;
+  filledTrace: boolean;
   graticule: boolean;
   accentPeak: boolean;
 }
@@ -120,6 +123,7 @@ export interface ResolvedPlateColors {
 }
 
 export interface GeneratedLayers {
+  defs?: string[];
   grid: string[];
   primary: string[];
   accent: string[];
