@@ -8,12 +8,13 @@ import { cancelReservedStudioWindow, reserveStudioWindow } from 'brutalbench/han
 import { copyTextToClipboard, downloadBlob, downloadTextFile } from 'brutalbench/io';
 import { getBenchBrandLockup } from 'brutalbench/mascots';
 import {
-  type BenchPaletteId,
-  getAllBenchPalettes,
+  type BenchPaletteSpec,
   getBenchPalette,
-  removeCustomBenchPalette,
+  isLightInk,
   subscribeBenchPalettes,
 } from 'brutalbench/palettes';
+import { type BenchPaletteEditorHandle, mountBenchPaletteEditor } from 'brutalbench/palette-editor';
+import { resolveDocPalette } from '../engine/math';
 import { type BenchCommand, type BenchCommandRegistry, pushBenchEscape } from 'brutalbench/commands';
 import { installBenchCommands } from 'brutalbench/palette';
 import { isEditableTarget } from 'brutalbench/shortcuts';
@@ -209,6 +210,8 @@ export class GeometerApp {
   private lastBuild: BuiltSvgResult;
   private busController!: StudioBusController;
   private trayHandle: BenchTransferTrayHandle | null = null;
+  private paletteHost: HTMLElement | null = null;
+  private paletteEditor: BenchPaletteEditorHandle | null = null;
   private refUnderlay: {
     url: string;
     label: string;
@@ -475,8 +478,14 @@ export class GeometerApp {
       const currentlyAlpha = this.lastBuild.colors.paper === null;
       if (currentlyAlpha) {
         this.doc.transparentGround = false;
-        if (!this.doc.useCustomColors && getBenchPalette(this.doc.paletteId).bg === null) {
-          this.doc.paletteId = this.doc.paletteId === 'alpha-white' ? 'noir-chalk' : 'paper-ink';
+        const pal = resolveDocPalette(this.doc);
+        if (pal.ground === null) {
+          if (this.doc.palette) {
+            this.doc.palette = { ...this.doc.palette, ground: isLightInk(pal) ? '#0A0A0A' : '#EBE7DF' };
+          } else {
+            this.doc.paletteId = this.doc.paletteId === 'alpha-white' ? 'noir-chalk' : 'paper-ink';
+          }
+          this.syncPaletteEditor();
         }
       } else {
         this.doc.transparentGround = true;
@@ -821,6 +830,7 @@ export class GeometerApp {
     this.seedInputEl.value = this.doc.seed;
     this.renderSvgOnly();
     this.renderInspector();
+    this.syncPaletteEditor();
     this.syncHistoryButtons();
   }
 
@@ -876,12 +886,7 @@ export class GeometerApp {
     this.trayHandle?.destroy();
     this.trayHandle = null;
     const activeMeta = GENERATOR_LIST.find((g) => g.id === this.doc.activeGenerator)!;
-    const activePal = getBenchPalette(this.doc.paletteId);
-    const palBadge = this.doc.useCustomColors
-      ? 'CUSTOM'
-      : this.doc.transparentGround || activePal.bg === null
-      ? 'ALPHA'
-      : activePal.name;
+    const palBadge = this.paletteBadge();
 
     this.inspectorEl.innerHTML = `
       ${this.renderAccordion(
@@ -1425,49 +1430,43 @@ export class GeometerApp {
   }
 
   private renderPaletteControls(): string {
-    const resolved = this.lastBuild.colors;
-    const activeSpec = getBenchPalette(this.doc.paletteId);
-    const isAlpha = this.doc.transparentGround || (!this.doc.useCustomColors && activeSpec.bg === null);
+    const isAlpha = this.lastBuild.colors.paper === null;
     return `
-      <div class="swatch-grid">
-        ${getAllBenchPalettes().map((pal) => {
-          const active = !this.doc.useCustomColors && this.doc.paletteId === pal.id;
-          const isPalAlpha = pal.bg === null;
-          return `
-            <button
-              type="button"
-              class="pal-btn ${active ? 'active' : ''}"
-              data-pal="${pal.id}"
-              title="${esc(pal.isCustom ? `${pal.name} (Shift+Click to remove)` : pal.name)}"
-            >
-              <span class="pal-chip ${isPalAlpha ? 'alpha' : ''}" style="${
-                isPalAlpha ? '' : `background:${pal.previewBg};`
-              }--chip-fg:${pal.previewFg}"></span>
-              <span>${esc(pal.name.split('/')[0].trim())}</span>
-            </button>`;
-        }).join('')}
-      </div>
-      ${
-        !this.doc.useCustomColors && activeSpec.isCustom
-          ? `<button type="button" class="action-btn" id="btn-del-custom-pal" style="margin-bottom:6px">REMOVE CUSTOM PALETTE (${esc(activeSpec.name)}) ×</button>`
-          : ''
-      }
+      <div class="pal-editor-slot"></div>
       ${renderToggleHtml('alpha-ground', 'TRANSPARENT ALPHA GROUND', isAlpha)}
-      <div class="color-trio">
-        <label class="color-cell" title="Paper / Background color">
-          <input type="color" id="clr-paper" value="${resolved.paperSolid}" />
-          <span>PAPER</span>
-        </label>
-        <label class="color-cell" title="Primary ink color">
-          <input type="color" id="clr-ink" value="${resolved.ink}" />
-          <span>INK</span>
-        </label>
-        <label class="color-cell" title="Spot accent color">
-          <input type="color" id="clr-spot" value="${resolved.spot}" />
-          <span>SPOT</span>
-        </label>
-      </div>
     `;
+  }
+
+  private paletteBadge(): string {
+    const pal = resolveDocPalette(this.doc);
+    return this.doc.transparentGround || pal.ground === null ? 'ALPHA' : pal.name;
+  }
+
+  /** Points the doc at a palette: by id, plus an inline copy when it's custom. */
+  private applyPalette(spec: BenchPaletteSpec): void {
+    this.doc.paletteId = spec.id;
+    // Inline anything the bus can't resolve by id: customs, and live editor drafts.
+    const resolvable = !spec.isCustom && getBenchPalette(spec.id).id === spec.id;
+    this.doc.palette = !resolvable
+      ? {
+          name: spec.name,
+          family: 'custom',
+          ground: spec.ground,
+          ramp: spec.ramp.map((s) => ({ ...s })),
+          ...(spec.spots?.length ? { spots: [...spec.spots] } : {}),
+          ...(spec.interp ? { interp: spec.interp } : {}),
+        }
+      : null;
+    this.doc.transparentGround = spec.ground === null;
+  }
+
+  private syncPaletteEditor(): void {
+    this.paletteEditor?.setValue(this.doc.paletteId, this.doc.palette);
+  }
+
+  private updatePaletteBadge(): void {
+    const badge = this.inspectorEl.querySelector('.acc-head[data-acc="palette"] .acc-badge');
+    if (badge) badge.textContent = this.paletteBadge();
   }
 
   private renderPlateControls(): string {
@@ -1842,80 +1841,33 @@ export class GeometerApp {
   }
 
   private bindPaletteControls(): void {
-    this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-pal]').forEach((btn) => {
-      btn.addEventListener('click', (ev) => {
-        const palId = btn.dataset.pal as BenchPaletteId;
-        const spec = getBenchPalette(palId);
-        if (ev.shiftKey && spec.isCustom) {
-          void removeCustomBenchPalette(palId).then(() => {
-            if (this.doc.paletteId === palId) {
-              const fallback = getBenchPalette('paper-ink');
-              this.doc.paletteId = 'paper-ink';
-              this.doc.paper = fallback.bg ?? '#EBE7DF';
-              this.doc.ink = fallback.tones[0];
-              this.doc.spot = fallback.spotInk ?? fallback.tones[1];
-            }
-            this.renderAll();
-            this.pushHistorySnapshot();
-            showBenchToast('REMOVED CUSTOM BUS PALETTE');
-          });
-          return;
-        }
-        this.doc.paletteId = palId;
-        this.doc.useCustomColors = false;
-        this.doc.transparentGround = spec.bg === null;
-        this.doc.paper = spec.bg ?? (spec.isLightInk ? '#0A0A0A' : '#EBE7DF');
-        this.doc.ink = spec.tones[0];
-        this.doc.spot = spec.spotInk ?? spec.tones[1];
-        this.renderAll();
-        this.pushHistorySnapshot();
+    // One editor for the app's lifetime, moved into each fresh inspector render so an
+    // open popover, its scroll and its draft survive inspector rebuilds.
+    if (!this.paletteHost) {
+      this.paletteHost = document.createElement('div');
+      this.paletteEditor = mountBenchPaletteEditor(this.paletteHost, {
+        currentApp: 'geometer',
+        value: this.doc.paletteId,
+        onPreview: (spec) => {
+          this.applyPalette(spec);
+          this.renderSvgOnly();
+        },
+        onChange: (spec) => {
+          this.applyPalette(spec);
+          this.renderSvgOnly();
+          this.updatePaletteBadge();
+          this.pushHistorySnapshot();
+        },
       });
-    });
-
-    this.inspectorEl.querySelector('#btn-del-custom-pal')?.addEventListener('click', () => {
-      const id = this.doc.paletteId;
-      void removeCustomBenchPalette(id).then(() => {
-        const fallback = getBenchPalette('paper-ink');
-        this.doc.paletteId = 'paper-ink';
-        this.doc.paper = fallback.bg ?? '#EBE7DF';
-        this.doc.ink = fallback.tones[0];
-        this.doc.spot = fallback.spotInk ?? fallback.tones[1];
-        this.renderAll();
-        this.pushHistorySnapshot();
-        showBenchToast('REMOVED CUSTOM BUS PALETTE');
-      });
-    });
+      this.syncPaletteEditor();
+    }
+    this.inspectorEl.querySelector('.pal-editor-slot')?.replaceWith(this.paletteHost);
 
     this.bindCheck('alpha-ground', (checked) => {
       this.doc.transparentGround = checked;
       this.renderAll();
       this.pushHistorySnapshot();
     });
-
-    const bindColor = (sel: string, key: 'paper' | 'ink' | 'spot') => {
-      const inp = this.inspectorEl.querySelector<HTMLInputElement>(sel);
-      if (!inp) return;
-      inp.addEventListener('input', () => {
-        if (!this.doc.useCustomColors) {
-          const cur = this.lastBuild.colors;
-          this.doc.paper = cur.paperSolid;
-          this.doc.ink = cur.ink;
-          this.doc.spot = cur.spot;
-          this.doc.useCustomColors = true;
-        }
-        this.doc[key] = inp.value;
-        if (key === 'paper') this.doc.transparentGround = false;
-        this.renderSvgOnly();
-      });
-      inp.addEventListener('change', () => {
-        this.renderAll();
-        this.pushHistorySnapshot();
-      });
-    };
-
-    bindColor('#clr-paper', 'paper');
-    bindColor('#clr-ink', 'ink');
-    bindColor('#clr-spot', 'spot');
   }
 
   private bindPlateControls(): void {
@@ -2069,12 +2021,15 @@ export class GeometerApp {
     if (asset.formatId && asset.formatId !== 'custom' && ASPECT_SPECS.some((a) => a.id === asset.formatId)) {
       this.doc.aspect = asset.formatId;
     }
-    if (asset.paletteId && !this.doc.useCustomColors) {
+    if (asset.paletteId) {
       const spec = getBenchPalette(asset.paletteId);
-      this.doc.paletteId = asset.paletteId;
-      this.doc.paper = spec.bg ?? (spec.isLightInk ? '#0A0A0A' : '#EBE7DF');
-      this.doc.ink = spec.tones[0];
-      this.doc.spot = spec.spotInk ?? spec.tones[1];
+      // Unknown ids fall back to paper-ink; keep the current palette rather than jump.
+      if (spec.id === asset.paletteId) {
+        const keepAlpha = this.doc.transparentGround;
+        this.applyPalette(spec);
+        this.doc.transparentGround = keepAlpha || spec.ground === null;
+        this.syncPaletteEditor();
+      }
     }
 
     if (asset.blob) {

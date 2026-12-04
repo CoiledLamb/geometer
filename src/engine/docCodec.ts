@@ -5,7 +5,34 @@ import {
   type GeometerDocument,
   type PlateFrameStyle,
 } from '../types';
+import { paletteFromJson } from 'brutalbench/palettes';
 import { createDefaultDocument, createDefaultDrafts } from './presets';
+
+/**
+ * The doc's inline palette. Recipes from before palette v2 kept custom colors as
+ * `useCustomColors` + paper/ink/spot; those become a duotone (ink over paper) with the
+ * spot as its spot ink, which renders exactly as before.
+ */
+function readInlinePalette(
+  input: Record<string, unknown>,
+  hex: (v: unknown, fallback: string) => string
+): GeometerDocument['palette'] {
+  if (isRecord(input.palette)) {
+    const p = paletteFromJson(JSON.stringify(input.palette));
+    if (p) return p;
+  }
+  if (input.useCustomColors === true) {
+    const paper = hex(input.paper, '#EFEBE1');
+    return {
+      name: 'CUSTOM',
+      family: 'custom',
+      ground: paper,
+      ramp: [{ color: hex(input.ink, '#141413') }, { color: paper }],
+      spots: [hex(input.spot, '#D93B26')],
+    };
+  }
+  return null;
+}
 
 const FRAME_STYLES: PlateFrameStyle[] = ['none', 'hairline', 'crops', 'spec-plate'];
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -72,12 +99,9 @@ export function normalizeGeometerDoc(input: unknown): GeometerDocument | null {
       ? (input.aspect as GeometerDocument['aspect'])
       : base.aspect,
     paletteId: str(input.paletteId, base.paletteId) as GeometerDocument['paletteId'],
-    useCustomColors: typeof input.useCustomColors === 'boolean' ? input.useCustomColors : base.useCustomColors,
+    palette: readInlinePalette(input, hex),
     transparentGround:
       typeof input.transparentGround === 'boolean' ? input.transparentGround : base.transparentGround,
-    paper: hex(input.paper, base.paper),
-    ink: hex(input.ink, base.ink),
-    spot: hex(input.spot, base.spot),
     strokeWidth: num(input.strokeWidth, base.strokeWidth),
     padding: num(input.padding, base.padding),
     scale: num(input.scale, base.scale),

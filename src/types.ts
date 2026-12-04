@@ -1,5 +1,5 @@
 import { BENCH_FORMATS, type BenchFormatId } from 'brutalbench/formats';
-import type { BenchPaletteId } from 'brutalbench/palettes';
+import type { BenchPalette, BenchPaletteId } from 'brutalbench/palettes';
 
 export type GeneratorId =
   | 'globe'
@@ -193,11 +193,12 @@ export interface GeometerDocument {
   seed: string;
   aspect: AspectPresetId;
   paletteId: BenchPaletteId;
-  useCustomColors: boolean;
+  /**
+   * Inline copy of the palette when it's a custom one (custom palettes live in one
+   * browser's IndexedDB, so recipes carry their colors). Null for built-in/library ids.
+   */
+  palette: Omit<BenchPalette, 'id'> | null;
   transparentGround: boolean;
-  paper: string;
-  ink: string;
-  spot: string;
   strokeWidth: number;
   padding: number;
   scale: number;
