@@ -106,6 +106,7 @@ function renderSliderHtml(cfg: NumSliderSpec): string {
             type="number"
             class="num-input"
             id="num-${cfg.id}"
+            aria-label="${esc(cfg.label)}"
             min="${cfg.hardMin ?? cfg.min}"
             max="${cfg.hardMax ?? cfg.max}"
             step="${cfg.step}"
@@ -116,6 +117,7 @@ function renderSliderHtml(cfg: NumSliderSpec): string {
       <input
         type="range"
         id="rng-${cfg.id}"
+        aria-label="${esc(cfg.label)}"
         min="${cfg.min}"
         max="${cfg.max}"
         step="${cfg.step}"
@@ -361,7 +363,7 @@ export class GeometerApp {
                 <button type="button" class="tb-btn" id="btn-redo" title="Redo (Ctrl+Shift+Z)">↷</button>
                 <div class="seed-chip" title="Deterministic PRNG seed">
                   <span>SEED</span>
-                  <input type="text" id="inp-seed" maxlength="16" spellcheck="false" />
+                  <input type="text" id="inp-seed" maxlength="16" spellcheck="false" aria-label="SEED" />
                 </div>
                 <button type="button" class="tb-btn" id="btn-shuffle" title="Shuffle active generator (R)">SHUFFLE [R]</button>
                 <button type="button" class="tb-btn" id="btn-sheet" title="Seed sheet: a grid of variants to pick from (S)" aria-pressed="false">SHEET [S]</button>
