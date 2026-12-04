@@ -957,7 +957,8 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
 ];
 
 export function shuffleActiveGenerator(doc: GeometerDocument): void {
-  const nextSeed = randomSeedString().toUpperCase().slice(0, 7);
+  // mimeographist's helper prefixes MG-; geometer seeds read GEO-xxxx like the default
+  const nextSeed = `GEO-${randomSeedString().slice(-4).toUpperCase()}`;
   doc.seed = nextSeed;
   const rng = new PRNG(`shuffle:${doc.activeGenerator}:${nextSeed}`);
 
