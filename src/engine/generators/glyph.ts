@@ -35,6 +35,8 @@ interface GlyphShape {
   curve: number;
   rot: number; // radians
   jitter: number;
+  /** CLUSTER only: false draws just the hero (echo rings shouldn't multiply the satellites). */
+  satellites?: boolean;
 }
 
 const polar = (cx: number, cy: number, r: number, a: number): Vec2 => ({
@@ -171,24 +173,18 @@ function glyphPaths(s: GlyphShape, cx: number, cy: number, R: number, rng: PRNG)
     }
 
     case 'cluster': {
-      // one hero sparkle plus satellites scattered by the seed
-      const out = glyphPaths({ ...s, mode: 'sparkle', points: 4 }, cx, cy, R * 0.62, rng);
-      const sats = 3 + Math.round(s.jitter * 5);
-      for (let i = 0; i < sats; i++) {
-        const a = rng.range(0, Math.PI * 2);
-        const dist = R * rng.range(0.6, 0.95);
-        const sr = R * rng.range(0.08, 0.24);
-        const pos = polar(cx, cy, dist, a);
-        out.push(
-          ...glyphPaths(
-            { ...s, mode: 'sparkle', points: rng.next() < 0.75 ? 4 : n, rot: rng.range(-0.3, 0.3) },
-            pos.x,
-            pos.y,
-            sr,
-            rng
-          )
-        );
-      }
+      // a hero sparkle plus 1–3 smaller ones sitting in the gaps BETWEEN its tips, so they
+      // never touch it or each other (the old free scatter of up to 8 read as busy)
+      const out = glyphPaths({ ...s, mode: 'sparkle', points: 4 }, cx, cy, R * 0.66, rng);
+      if (s.satellites === false) return out;
+      const sats = 1 + Math.round(s.jitter * 2);
+      const slots = [0, 1, 2, 3].sort(() => rng.next() - 0.5).slice(0, sats);
+      slots.forEach((slot, i) => {
+        const a = a0 + Math.PI / 4 + slot * (Math.PI / 2) + rng.range(-0.12, 0.12);
+        const sr = R * (i === 0 ? rng.range(0.24, 0.3) : rng.range(0.14, 0.2));
+        const pos = polar(cx, cy, R * 0.74, a);
+        out.push(...glyphPaths({ ...s, mode: 'sparkle', points: 4 }, pos.x, pos.y, sr, rng));
+      });
       return out;
     }
   }
@@ -214,7 +210,8 @@ export function generateGlyph(params: GlyphParams, ctx: GeneratorContext): Gener
   const cell = Math.min(boxW / g, boxH / g);
   const x0 = ctx.cx - (cell * g) / 2;
   const y0 = ctx.cy - (cell * g) / 2;
-  const R = cell * (g === 1 ? 0.46 : 0.4);
+  // icon sheets get a wider gutter: marks read as a set instead of a pattern
+  const R = cell * (g === 1 ? 0.46 : 0.36);
 
   const echoes = params.style === 'echo' ? clamp(Math.round(params.echoes), 2, 10) : 1;
 
@@ -226,7 +223,8 @@ export function generateGlyph(params: GlyphParams, ctx: GeneratorContext): Gener
       // in a grid, every cell is a sibling: same family, its own points/pinch/turn (more with jitter)
       const v = g === 1 ? 0 : 0.35 + params.jitter * 0.65;
       const shape: GlyphShape = {
-        mode: g > 1 && params.mixModes ? cellRng.pick(GLYPH_MODES) : params.mode,
+        // CLUSTER is already several marks; mixed into a sheet it turns to noise, so MIX skips it
+        mode: g > 1 && params.mixModes ? cellRng.pick(GLYPH_MODES.filter((m) => m !== 'cluster')) : params.mode,
         points:
           g === 1
             ? params.points
@@ -241,7 +239,7 @@ export function generateGlyph(params: GlyphParams, ctx: GeneratorContext): Gener
       for (let e = 0; e < echoes; e++) {
         const t = echoes === 1 ? 1 : 1 - e / echoes;
         const shapeRng = cellRng.fork('shape'); // same jitter for every echo, so echoes nest
-        const paths = glyphPaths(shape, cx, cy, R * t, shapeRng);
+        const paths = glyphPaths({ ...shape, satellites: e === 0 }, cx, cy, R * t, shapeRng);
         const isAccent = params.accentCore && echoes > 1 && e === echoes - 1;
         const color = isAccent ? colors.spot : colors.ink;
         const attrs = stroke
