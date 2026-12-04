@@ -54,6 +54,7 @@ export function normalizeGeometerDoc(input: unknown): GeometerDocument | null {
     vortex: mergeParams(drafts.vortex, rawParams.vortex),
     trail: mergeParams(drafts.trail, rawParams.trail),
     sigil: mergeParams(drafts.sigil, rawParams.sigil),
+    glyph: mergeParams(drafts.glyph, rawParams.glyph),
   };
 
   const num = (v: unknown, fallback: number) =>

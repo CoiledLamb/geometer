@@ -30,6 +30,7 @@ import {
   shuffleActiveGenerator,
 } from '../engine/presets';
 import { normalizeGeometerDoc } from '../engine/docCodec';
+import { GLYPH_MODE_DEFAULTS } from '../engine/generators/glyph';
 import { buildGeometerPack } from '../engine/pack';
 import { SeedSheet } from './seedSheet';
 import { buildGeometerSvg, BuiltSvgResult, renderSvgToPngBlob } from '../engine/renderer';
@@ -39,6 +40,7 @@ import {
   GENERATOR_LIST,
   GeneratorId,
   GeometerDocument,
+  GlyphParams,
   PlateFrameStyle,
 } from '../types';
 
@@ -541,6 +543,7 @@ export class GeometerApp {
     if (g === 'signal') return { mode: 'scrub', label: 'DRAG TO SCRUB PHASE · SPACE PAN' };
     if (g === 'vortex') return { mode: 'scrub', label: 'DRAG TO SCRUB TWIST · SPACE PAN' };
     if (g === 'trail') return { mode: 'orbit', label: 'DRAG TWIST / SPREAD · SPACE PAN' };
+    if (g === 'glyph') return { mode: 'scrub', label: 'DRAG TO SCRUB ROTATION · SPACE PAN' };
     return { mode: 'none', label: '[R] SHUFFLE SIGIL · SPACE PAN' };
   }
 
@@ -611,6 +614,8 @@ export class GeometerApp {
         origA = this.doc.params.signal.phase;
       } else if (g === 'vortex') {
         origA = this.doc.params.vortex.twist;
+      } else if (g === 'glyph') {
+        origA = this.doc.params.glyph.twist;
       } else if (g === 'trail') {
         origA = this.doc.params.trail.twist;
         origB = this.doc.params.trail.spread;
@@ -655,6 +660,11 @@ export class GeometerApp {
         this.doc.params.vortex.twist = next;
         this.syncSliderInPlace('v-twist', next, 0);
         this.renderSvgOnly();
+      } else if (g === 'glyph') {
+        const next = Math.round(Math.max(-180, Math.min(180, origA + dx * 0.5)) * 2) / 2;
+        this.doc.params.glyph.twist = next;
+        this.syncSliderInPlace('gl-twist', next, 1);
+        this.renderSvgOnly();
       } else if (g === 'trail') {
         const p = this.doc.params.trail;
         p.twist = Math.round(Math.max(-360, Math.min(360, origA + dx * 0.75)));
@@ -696,7 +706,7 @@ export class GeometerApp {
       } else if (key === '0') {
         ev.preventDefault();
         this.viewport?.fit();
-      } else if (key >= '1' && key <= '8') {
+      } else if (key >= '1' && key <= '9') {
         const target = GENERATOR_LIST[Number(key) - 1];
         if (target) {
           ev.preventDefault();
@@ -838,10 +848,10 @@ export class GeometerApp {
 
   private renderStatusHint(): void {
     if (this.sheet?.isOpen()) {
-      this.statusRightEl.textContent = '[R] REROLL · [S]/[ESC] CLOSE · [1–8] MODE';
+      this.statusRightEl.textContent = '[R] REROLL · [S]/[ESC] CLOSE · [1–9] MODE';
       return;
     }
-    this.statusRightEl.textContent = `${this.getCanvasDragHint().label} · [1–8] MODE · [R] SHUFFLE · [S] SHEET · [0] FIT`;
+    this.statusRightEl.textContent = `${this.getCanvasDragHint().label} · [1–9] MODE · [R] SHUFFLE · [S] SHEET · [0] FIT`;
   }
 
   private renderInspector(): void {
@@ -916,6 +926,10 @@ export class GeometerApp {
     if (id === 'radar') return this.doc.params.radar.mode.toUpperCase();
     if (id === 'vortex') return this.doc.params.vortex.mode.replace('-', ' ').toUpperCase();
     if (id === 'trail') return this.doc.params.trail.spine.toUpperCase();
+    if (id === 'glyph') {
+      const g = this.doc.params.glyph;
+      return g.gridSize > 1 ? `${g.mixModes ? 'MIXED' : g.mode.toUpperCase()} ${g.gridSize}×${g.gridSize}` : g.mode.toUpperCase();
+    }
     return this.doc.params.sigil.mode.replace('-', ' ').toUpperCase();
   }
 
@@ -1230,6 +1244,47 @@ export class GeometerApp {
         ${renderSliderHtml({ id: 'tr-ar', label: 'SLICE ASPECT', value: p.aspectRatio, min: 0.35, max: 1.85, hardMin: 0.2, hardMax: 3.0, step: 0.02, decimals: 2 })}
         ${renderToggleHtml('tr-accent', 'SPOT LEAD FACE & SPINE', p.accentLead)}
         ${this.renderPresetStrip('trail')}
+      `;
+    }
+
+    if (id === 'glyph') {
+      const p = this.doc.params.glyph;
+      const single = Math.round(p.gridSize) === 1;
+      const modes: Array<[GlyphParams['mode'], string]> = [
+        ['sparkle', 'SPARKLE'], ['star', 'STAR'], ['burst', 'BURST'], ['asterisk', 'ASTERISK'],
+        ['flower', 'PETAL'], ['pinwheel', 'PINWHEEL'], ['orbit', 'ORBIT'], ['cluster', 'CLUSTER'],
+      ];
+      const pointsLabel: Record<GlyphParams['mode'], string> = {
+        sparkle: 'TIPS', star: 'POINTS', burst: 'SPIKES', asterisk: 'RAYS',
+        flower: 'PETALS', pinwheel: 'BLADES', orbit: 'ORBITS', cluster: 'SATELLITE TIPS',
+      };
+      const innerLabel: Record<GlyphParams['mode'], string> = {
+        sparkle: 'BODY', star: 'INNER RADIUS', burst: 'INNER RADIUS', asterisk: 'RAY WIDTH',
+        flower: 'PETAL WIDTH', pinwheel: 'BLADE SWEEP', orbit: 'ORBIT WIDTH', cluster: 'BODY',
+      };
+      return `
+        <div class="seg-grid c4">
+          ${modes.map(([m, label]) => `<button type="button" class="seg-opt ${p.mode === m ? 'active' : ''}" data-glyph-mode="${m}">${label}</button>`).join('')}
+        </div>
+        <div class="param-top"><span>RENDER</span></div>
+        <div class="seg-grid">
+          <button type="button" class="seg-opt ${p.style === 'solid' ? 'active' : ''}" data-glyph-style="solid">SOLID</button>
+          <button type="button" class="seg-opt ${p.style === 'outline' ? 'active' : ''}" data-glyph-style="outline">OUTLINE</button>
+          <button type="button" class="seg-opt ${p.style === 'echo' ? 'active' : ''}" data-glyph-style="echo">ECHO</button>
+        </div>
+        ${renderSliderHtml({ id: 'gl-points', label: pointsLabel[p.mode], value: p.points, min: 2, max: 36, hardMin: 2, hardMax: 64, step: 1 })}
+        ${renderSliderHtml({ id: 'gl-inner', label: innerLabel[p.mode], value: p.inner, min: 0.04, max: 0.95, hardMin: 0.02, hardMax: 0.98, step: 0.01, decimals: 2 })}
+        ${renderSliderHtml({ id: 'gl-curve', label: 'SOFTNESS', value: p.curve, min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 })}
+        ${renderSliderHtml({ id: 'gl-twist', label: 'ROTATION', value: p.twist, min: -180, max: 180, hardMin: -360, hardMax: 360, step: 0.5, decimals: 1, unit: '°' })}
+        ${renderSliderHtml({ id: 'gl-jitter', label: 'JITTER (SEED)', value: p.jitter, min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 })}
+        ${p.style === 'echo' ? renderSliderHtml({ id: 'gl-echoes', label: 'ECHOES', value: p.echoes, min: 2, max: 10, hardMin: 2, hardMax: 16, step: 1 }) : ''}
+        ${renderSliderHtml({ id: 'gl-grid', label: 'ICON SHEET (N×N)', value: p.gridSize, min: 1, max: 6, hardMin: 1, hardMax: 8, step: 1 })}
+        <label class="toggle-row ${single ? 'is-disabled' : ''}" title="${single ? 'Needs an icon sheet of 2×2 or more' : 'Each cell picks its own glyph type'}">
+          <span>MIX GLYPH TYPES</span>
+          <input type="checkbox" id="chk-gl-mix" ${p.mixModes ? 'checked' : ''} ${single ? 'disabled' : ''}/>
+        </label>
+        ${renderToggleHtml('gl-accent', p.style === 'echo' ? 'SPOT INNERMOST ECHO' : 'SPOT CORE', p.accentCore)}
+        ${this.renderPresetStrip('glyph')}
       `;
     }
 
@@ -1636,6 +1691,38 @@ export class GeometerApp {
       bindSlider(this.inspectorEl, { id: 'tr-twist', min: -360, max: 360, hardMin: -720, hardMax: 720, step: 2 }, (v) => { p.twist = v; live(); }, commit);
       bindSlider(this.inspectorEl, { id: 'tr-ar', min: 0.35, max: 1.85, hardMin: 0.2, hardMax: 3.0, step: 0.02, decimals: 2 }, (v) => { p.aspectRatio = v; live(); }, commit);
       this.bindCheck('tr-accent', (c) => { p.accentLead = c; live(); commit(); });
+    } else if (id === 'glyph') {
+      const p = this.doc.params.glyph;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-glyph-mode]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.mode = b.dataset.glyphMode as typeof p.mode;
+          Object.assign(p, GLYPH_MODE_DEFAULTS[p.mode]);
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-glyph-style]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.style = b.dataset.glyphStyle as typeof p.style;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 'gl-points', min: 2, max: 36, hardMin: 2, hardMax: 64, step: 1 }, (v) => { p.points = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'gl-inner', min: 0.04, max: 0.95, hardMin: 0.02, hardMax: 0.98, step: 0.01, decimals: 2 }, (v) => { p.inner = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'gl-curve', min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 }, (v) => { p.curve = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'gl-twist', min: -180, max: 180, hardMin: -360, hardMax: 360, step: 0.5, decimals: 1 }, (v) => { p.twist = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'gl-jitter', min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 }, (v) => { p.jitter = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'gl-echoes', min: 2, max: 10, hardMin: 2, hardMax: 16, step: 1 }, (v) => { p.echoes = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'gl-grid', min: 1, max: 6, hardMin: 1, hardMax: 8, step: 1 }, (v) => {
+        const wasSingle = Math.round(p.gridSize) === 1;
+        p.gridSize = Math.round(v);
+        // the MIX toggle enables/disables at 1×1, so redraw the inspector when crossing it
+        if (wasSingle !== (p.gridSize === 1)) this.renderAll();
+        else live();
+      }, commit);
+      this.bindCheck('gl-mix', (c) => { p.mixModes = c; live(); commit(); });
+      this.bindCheck('gl-accent', (c) => { p.accentCore = c; live(); commit(); });
     } else {
       const p = this.doc.params.sigil;
       this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-mode]').forEach((b) => {
