@@ -913,7 +913,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         spine: 'fan',
         shape: 'pill',
         style: 'wire',
-        slices: 32,
+        slices: 20,
         spread: 0.62,
         taper: 0.1,
         twist: 155,
@@ -1157,14 +1157,18 @@ export function shuffleActiveGenerator(doc: GeometerDocument, seed?: string): vo
   } else if (doc.activeGenerator === 'trail') {
     const shapes: TrailParams['shape'][] = ['circle', 'square', 'pill', 'star', 'triangle', 'superellipse'];
     const styles: TrailParams['style'][] = ['stacked', 'wire', 'alternating'];
+    const style = rng.pick(styles);
+    // wire stars and long fan sweeps turn into a hairline thicket, so keep those calmer
+    const spine = doc.params.trail.spine;
+    const shape = rng.pick(style === 'wire' ? shapes.filter((s) => s !== 'star') : shapes);
     doc.params.trail = {
-      spine: doc.params.trail.spine,
-      shape: rng.pick(shapes),
-      style: rng.pick(styles),
-      slices: rng.int(14, 34),
+      spine,
+      shape,
+      style,
+      slices: style === 'wire' || spine === 'fan' ? rng.int(12, 24) : rng.int(14, 34),
       spread: Math.round(rng.range(0.55, 0.96) * 100) / 100,
       taper: Math.round(rng.range(-0.45, 0.68) * 100) / 100,
-      twist: rng.int(-150, 180),
+      twist: spine === 'fan' ? rng.int(-110, 140) : rng.int(-150, 180),
       aspectRatio: Math.round(rng.range(0.65, 1.55) * 100) / 100,
       accentLead: true,
     };
