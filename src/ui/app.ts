@@ -26,6 +26,7 @@ import {
   createBenchSendToMenu,
   mountBenchTransferTray,
 } from 'brutalbench/tray';
+import { bindBenchSlider, sliderPct } from 'brutalbench/controls';
 import { createViewportController, type ViewportController } from 'brutalbench/viewport';
 import {
   createDefaultDocument,
@@ -116,6 +117,8 @@ function renderSliderHtml(cfg: NumSliderSpec): string {
       </div>
       <input
         type="range"
+        class="bench-slider"
+        style="--pct: ${sliderPct(clamped, cfg.min, cfg.max)}%"
         id="rng-${cfg.id}"
         aria-label="${esc(cfg.label)}"
         min="${cfg.min}"
@@ -124,6 +127,29 @@ function renderSliderHtml(cfg: NumSliderSpec): string {
         value="${clamped}"
       />
     </div>`;
+}
+
+/**
+ * Gives geometer's string-built segmented grids the shared control's semantics: a named
+ * radiogroup of radios with aria-checked (which the bench CSS styles as the underline).
+ * Grids wrap to several rows, so the last cell stretches over any empty columns.
+ */
+function decorateSegs(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>('.geo-seg-grid').forEach((grid) => {
+    grid.setAttribute('role', 'radiogroup');
+    const prev = grid.previousElementSibling;
+    const named = prev?.classList.contains('param-top') ? prev.textContent?.trim() : '';
+    const section = grid.closest('.bench-section')?.querySelector('.bench-section-title')?.textContent?.replace(/^\d+\s+/, '').trim() ?? '';
+    grid.setAttribute('aria-label', named || `${section} MODE`);
+    const btns = [...grid.querySelectorAll<HTMLButtonElement>('.bench-seg-btn')];
+    btns.forEach((b) => {
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(b.classList.contains('active')));
+    });
+    const cols = grid.classList.contains('c2') ? 2 : grid.classList.contains('c4') ? 4 : grid.classList.contains('c5') ? 5 : 3;
+    const spare = (cols - (btns.length % cols)) % cols;
+    if (spare && btns.length) btns[btns.length - 1].style.gridColumn = `span ${spare + 1}`;
+  });
 }
 
 function bindSlider(
@@ -135,6 +161,8 @@ function bindSlider(
   const rng = root.querySelector<HTMLInputElement>(`#rng-${cfg.id}`);
   const num = root.querySelector<HTMLInputElement>(`#num-${cfg.id}`);
   if (!rng || !num) return;
+  // the shared slider's filled track reads --pct; resync it whenever the number pill moves the range
+  const syncTrack = bindBenchSlider(rng);
 
   const dec = cfg.decimals ?? 0;
   const hardMin = cfg.hardMin ?? cfg.min;
@@ -175,6 +203,7 @@ function bindSlider(
     lastValid = clamped;
     dirty = true;
     rng.value = String(clampRange(clamped));
+    syncTrack();
     onLive(clamped);
   });
 
@@ -183,6 +212,7 @@ function bindSlider(
     const finalVal = Number.isFinite(parsed) ? clampHard(parsed) : lastValid;
     num.value = fmtNum(finalVal, dec);
     rng.value = String(clampRange(finalVal));
+    syncTrack();
     if (dirty || finalVal !== lastValid) {
       dirty = false;
       lastValid = finalVal;
@@ -249,7 +279,8 @@ export class GeometerApp {
   private alphaBtn!: HTMLButtonElement;
   private themeBtn!: HTMLButtonElement;
   private pngScaleBtn!: HTMLButtonElement;
-  private zoomLabelEl!: HTMLButtonElement;
+  private zoomLabelEl!: HTMLElement;
+  private zoomFitBtn!: HTMLButtonElement;
   private statusLeftEl!: HTMLElement;
   private statusRightEl!: HTMLElement;
   private recipeFileInput!: HTMLInputElement;
@@ -347,9 +378,9 @@ export class GeometerApp {
           <nav class="geo-tabs" id="geo-tabs" role="tablist" aria-label="Vector Generators"></nav>
           <div class="geo-export-bar">
             <button type="button" class="top-btn" id="btn-copy-svg" title="Copy clean SVG markup">COPY SVG</button>
-            <button type="button" class="top-btn cta" id="btn-export-svg" title="Download self-contained SVG">↓ SVG</button>
+            <button type="button" class="top-btn cta" id="btn-export-svg" title="Download self-contained SVG">EXPORT .SVG</button>
             <div class="png-group">
-              <button type="button" class="top-btn" id="btn-export-png" title="Download raster PNG">PNG</button>
+              <button type="button" class="top-btn" id="btn-export-png" title="Download raster PNG">.PNG</button>
               <button type="button" class="top-btn png-scale-btn" id="btn-png-scale" title="Cycle PNG scale (1× / 2× / 4×)">2×</button>
             </div>
           </div>
@@ -372,7 +403,7 @@ export class GeometerApp {
               <div class="geo-toolbar-group">
                 <button type="button" class="tb-btn" id="btn-alpha-quick" title="Toggle transparent alpha ground (for TESSELATOR plates)">ALPHA</button>
                 <span id="geo-sendto-slot"></span>
-                <button type="button" class="tb-btn" id="btn-theme" title="Toggle Darkroom / Paper Light">☾</button>
+                <button type="button" class="tb-btn" id="btn-theme" title="Toggle Darkroom / Paper Light">◐ LIGHT</button>
               </div>
             </div>
 
@@ -382,9 +413,10 @@ export class GeometerApp {
                 <div class="geo-svg-host" id="geo-svg-host" style="position:relative;z-index:1"></div>
               </div>
               <div class="geo-zoom-hud">
-                <button type="button" class="geo-zoom-btn" id="btn-zoom-out" title="Zoom out">−</button>
-                <button type="button" class="geo-zoom-btn" id="btn-zoom-fit" title="Fit to stage (0)">100%</button>
-                <button type="button" class="geo-zoom-btn" id="btn-zoom-in" title="Zoom in">+</button>
+                <button type="button" class="geo-zoom-btn" id="btn-zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+                <button type="button" class="geo-zoom-btn" id="btn-zoom-fit" title="Fit to stage (0)">FIT</button>
+                <button type="button" class="geo-zoom-btn" id="btn-zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+                <span class="geo-zoom-readout" id="zoom-readout" aria-live="polite">100%</span>
               </div>
             </div>
 
@@ -429,7 +461,8 @@ export class GeometerApp {
     this.alphaBtn = this.root.querySelector('#btn-alpha-quick')!;
     this.themeBtn = this.root.querySelector('#btn-theme')!;
     this.pngScaleBtn = this.root.querySelector('#btn-png-scale')!;
-    this.zoomLabelEl = this.root.querySelector('#btn-zoom-fit')!;
+    this.zoomLabelEl = this.root.querySelector('#zoom-readout')!;
+    this.zoomFitBtn = this.root.querySelector('#btn-zoom-fit')!;
     this.statusLeftEl = this.root.querySelector('#status-left')!;
     this.statusRightEl = this.root.querySelector('#status-right')!;
     this.recipeFileInput = this.root.querySelector('#inp-recipe-file')!;
@@ -502,7 +535,7 @@ export class GeometerApp {
 
     this.root.querySelector('#btn-zoom-out')!.addEventListener('click', () => this.viewport?.zoomBy(0.84));
     this.root.querySelector('#btn-zoom-in')!.addEventListener('click', () => this.viewport?.zoomBy(1.18));
-    this.zoomLabelEl.addEventListener('click', () => this.viewport?.fit());
+    this.zoomFitBtn.addEventListener('click', () => this.viewport?.fit());
 
     this.recipeFileInput.addEventListener('change', () => {
       const file = this.recipeFileInput.files?.[0];
@@ -512,8 +545,9 @@ export class GeometerApp {
   }
 
   private initThemeSync(): void {
+    // labelled with the theme a click switches to, like mimeographist
     const syncIcon = (theme: 'dark' | 'light') => {
-      this.themeBtn.textContent = theme === 'light' ? '☀' : '☾';
+      this.themeBtn.textContent = theme === 'light' ? '◐ DARK' : '◐ LIGHT';
     };
     initBenchTheme(syncIcon);
     this.themeBtn.addEventListener('click', () => {
@@ -714,7 +748,7 @@ export class GeometerApp {
     const { registry } = installBenchCommands({
       currentApp: 'geometer',
       onThemeChange: () => {
-        this.themeBtn.textContent = getBenchTheme() === 'light' ? '☀' : '☾';
+        this.themeBtn.textContent = getBenchTheme() === 'light' ? '◐ DARK' : '◐ LIGHT';
       },
     });
     this.registerCommands(registry);
@@ -903,13 +937,19 @@ export class GeometerApp {
     `;
 
     // Bind accordion headers
-    this.inspectorEl.querySelectorAll<HTMLElement>('.acc-head').forEach((head) => {
-      head.addEventListener('click', () => {
-        const id = head.dataset.acc as AccordionId;
-        this.openSections[id] = !this.openSections[id];
-        head.closest('.acc-section')?.classList.toggle('collapsed', !this.openSections[id]);
+    this.inspectorEl.querySelectorAll<HTMLElement>('.bench-section-head [data-acc]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const id = el.dataset.acc as AccordionId;
+        const open = !this.openSections[id];
+        this.openSections[id] = open;
+        const section = el.closest('.bench-section');
+        section?.classList.toggle('is-open', open);
+        section?.querySelector('.bench-section-toggle')?.setAttribute('aria-expanded', String(open));
+        const body = section?.querySelector<HTMLElement>('.bench-section-body');
+        if (body) body.hidden = !open;
       });
     });
+    decorateSegs(this.inspectorEl);
 
     this.bindGeneratorControls();
     this.bindPaletteControls();
@@ -920,15 +960,15 @@ export class GeometerApp {
   private renderAccordion(id: AccordionId, title: string, badge: string, bodyHtml: string): string {
     const open = this.openSections[id];
     return `
-      <section class="acc-section ${open ? '' : 'collapsed'}">
-        <div class="acc-head" data-acc="${id}">
-          <div class="acc-head-left">
-            <span class="acc-title">${esc(title)}</span>
-            <span class="acc-badge">${esc(badge)}</span>
-          </div>
-          <span class="acc-chev">▾</span>
+      <section class="bench-section ${open ? 'is-open' : ''}" data-acc-section="${id}">
+        <div class="bench-section-head">
+          <button type="button" class="bench-section-toggle" data-acc="${id}" aria-expanded="${open}" aria-controls="acc-body-${id}">
+            <span class="bench-section-title">${esc(title)}</span>
+            <span class="bench-section-badge">${esc(badge)}</span>
+          </button>
+          <span class="bench-section-chev" data-acc="${id}" aria-hidden="true">▾</span>
         </div>
-        <div class="acc-body">${bodyHtml}</div>
+        <div class="bench-section-body" id="acc-body-${id}" ${open ? '' : 'hidden'}>${bodyHtml}</div>
       </section>`;
   }
 
@@ -986,17 +1026,17 @@ export class GeometerApp {
       const is3D = p.projection === 'orthographic' || p.projection === 'armillary';
       const isInterrupted = p.projection === 'interrupted';
       return `
-        <div class="seg-grid c2">
-          <button type="button" class="seg-opt ${p.projection === 'orthographic' ? 'active' : ''}" data-globe-proj="orthographic">ORTHOGRAPHIC</button>
-          <button type="button" class="seg-opt ${p.projection === 'interrupted' ? 'active' : ''}" data-globe-proj="interrupted">INTERRUPTED</button>
-          <button type="button" class="seg-opt ${p.projection === 'azimuthal' ? 'active' : ''}" data-globe-proj="azimuthal">AZIMUTHAL</button>
-          <button type="button" class="seg-opt ${p.projection === 'armillary' ? 'active' : ''}" data-globe-proj="armillary">ARMILLARY</button>
+        <div class="bench-seg geo-seg-grid c2">
+          <button type="button" class="bench-seg-btn ${p.projection === 'orthographic' ? 'active' : ''}" data-globe-proj="orthographic">ORTHOGRAPHIC</button>
+          <button type="button" class="bench-seg-btn ${p.projection === 'interrupted' ? 'active' : ''}" data-globe-proj="interrupted">INTERRUPTED</button>
+          <button type="button" class="bench-seg-btn ${p.projection === 'azimuthal' ? 'active' : ''}" data-globe-proj="azimuthal">AZIMUTHAL</button>
+          <button type="button" class="bench-seg-btn ${p.projection === 'armillary' ? 'active' : ''}" data-globe-proj="armillary">ARMILLARY</button>
         </div>
         <div class="param-top"><span>SURFACE MASS</span></div>
-        <div class="seg-grid">
-          <button type="button" class="seg-opt ${p.surfaceFill === 'wire' ? 'active' : ''}" data-globe-fill="wire">WIRE</button>
-          <button type="button" class="seg-opt ${p.surfaceFill === 'checker' ? 'active' : ''}" data-globe-fill="checker">CHECKER</button>
-          <button type="button" class="seg-opt ${p.surfaceFill === 'crescent' ? 'active' : ''}" data-globe-fill="crescent">CRESCENT</button>
+        <div class="bench-seg geo-seg-grid">
+          <button type="button" class="bench-seg-btn ${p.surfaceFill === 'wire' ? 'active' : ''}" data-globe-fill="wire">WIRE</button>
+          <button type="button" class="bench-seg-btn ${p.surfaceFill === 'checker' ? 'active' : ''}" data-globe-fill="checker">CHECKER</button>
+          <button type="button" class="bench-seg-btn ${p.surfaceFill === 'crescent' ? 'active' : ''}" data-globe-fill="crescent">CRESCENT</button>
         </div>
         ${renderSliderHtml({ id: 'g-meridians', label: 'MERIDIANS', value: p.meridians, min: 4, max: 32, hardMin: 2, hardMax: 72, step: 1 })}
         ${renderSliderHtml({ id: 'g-parallels', label: 'PARALLELS', value: p.parallels, min: 3, max: 20, hardMin: 2, hardMax: 48, step: 1 })}
@@ -1008,10 +1048,10 @@ export class GeometerApp {
           is3D
             ? `
             <div class="param-top"><span>BACK HEMISPHERE</span></div>
-            <div class="seg-grid">
-              <button type="button" class="seg-opt ${p.backface === 'hidden' ? 'active' : ''}" data-globe-back="hidden">HIDDEN</button>
-              <button type="button" class="seg-opt ${p.backface === 'dashed' ? 'active' : ''}" data-globe-back="dashed">DASHED</button>
-              <button type="button" class="seg-opt ${p.backface === 'solid' ? 'active' : ''}" data-globe-back="solid">SOLID</button>
+            <div class="bench-seg geo-seg-grid">
+              <button type="button" class="bench-seg-btn ${p.backface === 'hidden' ? 'active' : ''}" data-globe-back="hidden">HIDDEN</button>
+              <button type="button" class="bench-seg-btn ${p.backface === 'dashed' ? 'active' : ''}" data-globe-back="dashed">DASHED</button>
+              <button type="button" class="bench-seg-btn ${p.backface === 'solid' ? 'active' : ''}" data-globe-back="solid">SOLID</button>
             </div>`
             : ''
         }
@@ -1028,22 +1068,22 @@ export class GeometerApp {
       const hasSection = p.style === 'corridor' || p.style === 'wormhole';
       const isHorizon = p.style === 'horizon';
       return `
-        <div class="seg-grid c2">
-          <button type="button" class="seg-opt ${p.style === 'funnel' ? 'active' : ''}" data-tun-style="funnel">GRAVITY WELL</button>
-          <button type="button" class="seg-opt ${p.style === 'corridor' ? 'active' : ''}" data-tun-style="corridor">VAULT</button>
-          <button type="button" class="seg-opt ${p.style === 'wormhole' ? 'active' : ''}" data-tun-style="wormhole">WORMHOLE</button>
-          <button type="button" class="seg-opt ${isHorizon ? 'active' : ''}" data-tun-style="horizon">MONOLITHS</button>
+        <div class="bench-seg geo-seg-grid c2">
+          <button type="button" class="bench-seg-btn ${p.style === 'funnel' ? 'active' : ''}" data-tun-style="funnel">GRAVITY WELL</button>
+          <button type="button" class="bench-seg-btn ${p.style === 'corridor' ? 'active' : ''}" data-tun-style="corridor">VAULT</button>
+          <button type="button" class="bench-seg-btn ${p.style === 'wormhole' ? 'active' : ''}" data-tun-style="wormhole">WORMHOLE</button>
+          <button type="button" class="bench-seg-btn ${isHorizon ? 'active' : ''}" data-tun-style="horizon">MONOLITHS</button>
         </div>
         ${
           hasSection
             ? `
             <div class="param-top"><span>CROSS-SECTION</span></div>
-            <div class="seg-grid c5">
-              <button type="button" class="seg-opt ${p.section === 'rect' ? 'active' : ''}" data-tun-sec="rect">RECT</button>
-              <button type="button" class="seg-opt ${p.section === 'arch' ? 'active' : ''}" data-tun-sec="arch">ARCH</button>
-              <button type="button" class="seg-opt ${p.section === 'octagon' ? 'active' : ''}" data-tun-sec="octagon">OCT</button>
-              <button type="button" class="seg-opt ${p.section === 'circle' ? 'active' : ''}" data-tun-sec="circle">CIRC</button>
-              <button type="button" class="seg-opt ${p.section === 'diamond' ? 'active' : ''}" data-tun-sec="diamond">DIAM</button>
+            <div class="bench-seg geo-seg-grid c5">
+              <button type="button" class="bench-seg-btn ${p.section === 'rect' ? 'active' : ''}" data-tun-sec="rect">RECT</button>
+              <button type="button" class="bench-seg-btn ${p.section === 'arch' ? 'active' : ''}" data-tun-sec="arch">ARCH</button>
+              <button type="button" class="bench-seg-btn ${p.section === 'octagon' ? 'active' : ''}" data-tun-sec="octagon">OCT</button>
+              <button type="button" class="bench-seg-btn ${p.section === 'circle' ? 'active' : ''}" data-tun-sec="circle">CIRC</button>
+              <button type="button" class="bench-seg-btn ${p.section === 'diamond' ? 'active' : ''}" data-tun-sec="diamond">DIAM</button>
             </div>`
             : ''
         }
@@ -1072,29 +1112,29 @@ export class GeometerApp {
         ['cylinder', 'CYLINDER'], ['cone', 'CONE'], ['stairs', 'STAIRS'],
       ];
       return `
-        <div class="seg-grid">
-          <button type="button" class="seg-opt ${p.surface === 'terrain' ? 'active' : ''}" data-mesh-surf="terrain">TERRAIN</button>
-          <button type="button" class="seg-opt ${p.surface === 'blob' ? 'active' : ''}" data-mesh-surf="blob">BLOB</button>
-          <button type="button" class="seg-opt ${p.surface === 'geodesic' ? 'active' : ''}" data-mesh-surf="geodesic">GEODESIC</button>
+        <div class="bench-seg geo-seg-grid">
+          <button type="button" class="bench-seg-btn ${p.surface === 'terrain' ? 'active' : ''}" data-mesh-surf="terrain">TERRAIN</button>
+          <button type="button" class="bench-seg-btn ${p.surface === 'blob' ? 'active' : ''}" data-mesh-surf="blob">BLOB</button>
+          <button type="button" class="bench-seg-btn ${p.surface === 'geodesic' ? 'active' : ''}" data-mesh-surf="geodesic">GEODESIC</button>
         </div>
-        <div class="seg-grid">
-          <button type="button" class="seg-opt ${p.surface === 'ribbon' ? 'active' : ''}" data-mesh-surf="ribbon">MÖBIUS</button>
-          <button type="button" class="seg-opt ${p.surface === 'torus' ? 'active' : ''}" data-mesh-surf="torus">TORUS</button>
-          <button type="button" class="seg-opt ${isPrim ? 'active' : ''}" data-mesh-surf="primitive">SOLIDS</button>
+        <div class="bench-seg geo-seg-grid">
+          <button type="button" class="bench-seg-btn ${p.surface === 'ribbon' ? 'active' : ''}" data-mesh-surf="ribbon">MÖBIUS</button>
+          <button type="button" class="bench-seg-btn ${p.surface === 'torus' ? 'active' : ''}" data-mesh-surf="torus">TORUS</button>
+          <button type="button" class="bench-seg-btn ${isPrim ? 'active' : ''}" data-mesh-surf="primitive">SOLIDS</button>
         </div>
         ${
           isPrim
             ? `<div class="param-top"><span>SOLID</span></div>
-          <div class="seg-grid c4">
-            ${prims.map(([k, label]) => `<button type="button" class="seg-opt ${p.primitive === k ? 'active' : ''}" data-mesh-prim="${k}">${label}</button>`).join('')}
+          <div class="bench-seg geo-seg-grid c4">
+            ${prims.map(([k, label]) => `<button type="button" class="bench-seg-btn ${p.primitive === k ? 'active' : ''}" data-mesh-prim="${k}">${label}</button>`).join('')}
           </div>`
             : ''
         }
         <div class="param-top"><span>SURFACE SHADING</span></div>
-        <div class="seg-grid">
-          <button type="button" class="seg-opt ${p.fillMode === 'wireframe' ? 'active' : ''}" data-mesh-fill="wireframe">WIRE</button>
-          <button type="button" class="seg-opt ${p.fillMode === 'occluded' ? 'active' : ''}" data-mesh-fill="occluded">OCCLUDED</button>
-          <button type="button" class="seg-opt ${p.fillMode === 'checker' ? 'active' : ''}" data-mesh-fill="checker">CHECKER</button>
+        <div class="bench-seg geo-seg-grid">
+          <button type="button" class="bench-seg-btn ${p.fillMode === 'wireframe' ? 'active' : ''}" data-mesh-fill="wireframe">WIRE</button>
+          <button type="button" class="bench-seg-btn ${p.fillMode === 'occluded' ? 'active' : ''}" data-mesh-fill="occluded">OCCLUDED</button>
+          <button type="button" class="bench-seg-btn ${p.fillMode === 'checker' ? 'active' : ''}" data-mesh-fill="checker">CHECKER</button>
         </div>
         ${renderSliderHtml({ id: 'm-cols', label: isGeodesic ? 'SUBDIVISION' : isPrim ? (p.primitive === 'cylinder' || p.primitive === 'cone' ? 'SEGMENTS' : 'FACE GRID') : 'U DIVISIONS', value: p.cols, min: 8, max: 40, hardMin: 4, hardMax: 72, step: 1 })}
         ${!isGeodesic ? renderSliderHtml({ id: 'm-rows', label: isPrim ? (p.primitive === 'stairs' ? 'STEPS' : 'BANDS') : 'V DIVISIONS', value: p.rows, min: 6, max: 36, hardMin: 4, hardMax: 72, step: 1 }) : ''}
@@ -1139,13 +1179,13 @@ export class GeometerApp {
         ? 'DIRECTION ARROWS'
         : 'SOLID SILHOUETTE';
       return `
-        <div class="seg-grid">
-          <button type="button" class="seg-opt ${p.mode === 'harmonics' ? 'active' : ''}" data-sig-mode="harmonics">HARMONICS</button>
-          <button type="button" class="seg-opt ${p.mode === 'lissajous' ? 'active' : ''}" data-sig-mode="lissajous">LISSAJOUS</button>
-          <button type="button" class="seg-opt ${p.mode === 'spectrum' ? 'active' : ''}" data-sig-mode="spectrum">SPECTRUM</button>
-          <button type="button" class="seg-opt ${p.mode === 'wavefield' ? 'active' : ''}" data-sig-mode="wavefield">WAVEFIELD</button>
-          <button type="button" class="seg-opt ${isFlow ? 'active' : ''}" data-sig-mode="flowfield">FLOW FIELD</button>
-          <button type="button" class="seg-opt ${isLogic ? 'active' : ''}" data-sig-mode="logic-bus">LOGIC BUS</button>
+        <div class="bench-seg geo-seg-grid">
+          <button type="button" class="bench-seg-btn ${p.mode === 'harmonics' ? 'active' : ''}" data-sig-mode="harmonics">HARMONICS</button>
+          <button type="button" class="bench-seg-btn ${p.mode === 'lissajous' ? 'active' : ''}" data-sig-mode="lissajous">LISSAJOUS</button>
+          <button type="button" class="bench-seg-btn ${p.mode === 'spectrum' ? 'active' : ''}" data-sig-mode="spectrum">SPECTRUM</button>
+          <button type="button" class="bench-seg-btn ${p.mode === 'wavefield' ? 'active' : ''}" data-sig-mode="wavefield">WAVEFIELD</button>
+          <button type="button" class="bench-seg-btn ${isFlow ? 'active' : ''}" data-sig-mode="flowfield">FLOW FIELD</button>
+          <button type="button" class="bench-seg-btn ${isLogic ? 'active' : ''}" data-sig-mode="logic-bus">LOGIC BUS</button>
         </div>
         ${p.mode !== 'spectrum' ? renderSliderHtml({ id: 's-traces', label: tracesLabel, value: p.traces, min: 1, max: 22, hardMin: 1, hardMax: 60, step: 1 }) : ''}
         ${renderSliderHtml({ id: 's-fa', label: freqALabel, value: p.freqA, min: 1, max: 12, hardMin: 1, hardMax: 32, step: 1 })}
@@ -1178,11 +1218,11 @@ export class GeometerApp {
         ? 'AXIS ROTATION'
         : 'SWEEP ANGLE';
       return `
-        <div class="seg-grid c2">
-          <button type="button" class="seg-opt ${isPolar ? 'active' : ''}" data-rad-mode="polar">POLAR</button>
-          <button type="button" class="seg-opt ${isAstro ? 'active' : ''}" data-rad-mode="astrolabe">ASTROLABE</button>
-          <button type="button" class="seg-opt ${isFresnel ? 'active' : ''}" data-rad-mode="fresnel">FRESNEL</button>
-          <button type="button" class="seg-opt ${p.mode === 'reticle' ? 'active' : ''}" data-rad-mode="reticle">RETICLE</button>
+        <div class="bench-seg geo-seg-grid c2">
+          <button type="button" class="bench-seg-btn ${isPolar ? 'active' : ''}" data-rad-mode="polar">POLAR</button>
+          <button type="button" class="bench-seg-btn ${isAstro ? 'active' : ''}" data-rad-mode="astrolabe">ASTROLABE</button>
+          <button type="button" class="bench-seg-btn ${isFresnel ? 'active' : ''}" data-rad-mode="fresnel">FRESNEL</button>
+          <button type="button" class="bench-seg-btn ${p.mode === 'reticle' ? 'active' : ''}" data-rad-mode="reticle">RETICLE</button>
         </div>
         ${isFresnel ? renderSliderHtml({ id: 'r-poles', label: 'INTERFERENCE POLES', value: p.poles, min: 1, max: 4, hardMin: 1, hardMax: 6, step: 1 }) : ''}
         ${isPolar ? renderSliderHtml({ id: 'r-harm', label: 'HARMONIC ORDER', value: p.harmonics, min: 1, max: 9, hardMin: 1, hardMax: 18, step: 1 }) : ''}
@@ -1204,24 +1244,24 @@ export class GeometerApp {
       const isRosette = p.mode === 'rosette';
       const isEmblem = p.mode === 'emblem';
       return `
-        <div class="seg-grid">
-          <button type="button" class="seg-opt ${p.mode === 'spiral-checker' ? 'active' : ''}" data-vor-mode="spiral-checker">SPIRAL</button>
-          <button type="button" class="seg-opt ${p.mode === 'starburst' ? 'active' : ''}" data-vor-mode="starburst">STARBURST</button>
-          <button type="button" class="seg-opt ${p.mode === 'rosette' ? 'active' : ''}" data-vor-mode="rosette">ROSETTE</button>
+        <div class="bench-seg geo-seg-grid">
+          <button type="button" class="bench-seg-btn ${p.mode === 'spiral-checker' ? 'active' : ''}" data-vor-mode="spiral-checker">SPIRAL</button>
+          <button type="button" class="bench-seg-btn ${p.mode === 'starburst' ? 'active' : ''}" data-vor-mode="starburst">STARBURST</button>
+          <button type="button" class="bench-seg-btn ${p.mode === 'rosette' ? 'active' : ''}" data-vor-mode="rosette">ROSETTE</button>
         </div>
-        <div class="seg-grid c2">
-          <button type="button" class="seg-opt ${p.mode === 'knot' ? 'active' : ''}" data-vor-mode="knot">TORUS KNOT</button>
-          <button type="button" class="seg-opt ${p.mode === 'emblem' ? 'active' : ''}" data-vor-mode="emblem">EMBLEM STAMP</button>
+        <div class="bench-seg geo-seg-grid c2">
+          <button type="button" class="bench-seg-btn ${p.mode === 'knot' ? 'active' : ''}" data-vor-mode="knot">TORUS KNOT</button>
+          <button type="button" class="bench-seg-btn ${p.mode === 'emblem' ? 'active' : ''}" data-vor-mode="emblem">EMBLEM STAMP</button>
         </div>
         ${
           isRosette
             ? `
             <div class="param-top"><span>ROSETTE STYLE</span></div>
-            <div class="seg-grid c4">
-              <button type="button" class="seg-opt ${p.rosetteStyle === 'auto' ? 'active' : ''}" data-vor-ros="auto">AUTO</button>
-              <button type="button" class="seg-opt ${p.rosetteStyle === 'spirograph' ? 'active' : ''}" data-vor-ros="spirograph">SPIRO</button>
-              <button type="button" class="seg-opt ${p.rosetteStyle === 'blades' ? 'active' : ''}" data-vor-ros="blades">BLADES</button>
-              <button type="button" class="seg-opt ${p.rosetteStyle === 'shells' ? 'active' : ''}" data-vor-ros="shells">SHELLS</button>
+            <div class="bench-seg geo-seg-grid c4">
+              <button type="button" class="bench-seg-btn ${p.rosetteStyle === 'auto' ? 'active' : ''}" data-vor-ros="auto">AUTO</button>
+              <button type="button" class="bench-seg-btn ${p.rosetteStyle === 'spirograph' ? 'active' : ''}" data-vor-ros="spirograph">SPIRO</button>
+              <button type="button" class="bench-seg-btn ${p.rosetteStyle === 'blades' ? 'active' : ''}" data-vor-ros="blades">BLADES</button>
+              <button type="button" class="bench-seg-btn ${p.rosetteStyle === 'shells' ? 'active' : ''}" data-vor-ros="shells">SHELLS</button>
             </div>`
             : ''
         }
@@ -1229,12 +1269,12 @@ export class GeometerApp {
           isEmblem
             ? `
             <div class="param-top"><span>EMBLEM ARCHETYPE</span></div>
-            <div class="seg-grid c5">
-              <button type="button" class="seg-opt ${p.emblemStyle === 'auto' ? 'active' : ''}" data-vor-emb="auto">AUTO</button>
-              <button type="button" class="seg-opt ${p.emblemStyle === 'eclipse' ? 'active' : ''}" data-vor-emb="eclipse">ECLIPSE</button>
-              <button type="button" class="seg-opt ${p.emblemStyle === 'turret' ? 'active' : ''}" data-vor-emb="turret">TURRET</button>
-              <button type="button" class="seg-opt ${p.emblemStyle === 'hatched' ? 'active' : ''}" data-vor-emb="hatched">HATCH</button>
-              <button type="button" class="seg-opt ${p.emblemStyle === 'monolith' ? 'active' : ''}" data-vor-emb="monolith">MONO</button>
+            <div class="bench-seg geo-seg-grid c5">
+              <button type="button" class="bench-seg-btn ${p.emblemStyle === 'auto' ? 'active' : ''}" data-vor-emb="auto">AUTO</button>
+              <button type="button" class="bench-seg-btn ${p.emblemStyle === 'eclipse' ? 'active' : ''}" data-vor-emb="eclipse">ECLIPSE</button>
+              <button type="button" class="bench-seg-btn ${p.emblemStyle === 'turret' ? 'active' : ''}" data-vor-emb="turret">TURRET</button>
+              <button type="button" class="bench-seg-btn ${p.emblemStyle === 'hatched' ? 'active' : ''}" data-vor-emb="hatched">HATCH</button>
+              <button type="button" class="bench-seg-btn ${p.emblemStyle === 'monolith' ? 'active' : ''}" data-vor-emb="monolith">MONO</button>
             </div>`
             : ''
         }
@@ -1261,27 +1301,27 @@ export class GeometerApp {
       const p = this.doc.params.trail;
       return `
         <div class="param-top"><span>SPINE PATH</span></div>
-        <div class="seg-grid c5">
-          <button type="button" class="seg-opt ${p.spine === 's-curve' ? 'active' : ''}" data-tr-spine="s-curve">S-CURVE</button>
-          <button type="button" class="seg-opt ${p.spine === 'arc' ? 'active' : ''}" data-tr-spine="arc">ARC</button>
-          <button type="button" class="seg-opt ${p.spine === 'spiral' ? 'active' : ''}" data-tr-spine="spiral">SPIRAL</button>
-          <button type="button" class="seg-opt ${p.spine === 'loop' ? 'active' : ''}" data-tr-spine="loop">LOOP</button>
-          <button type="button" class="seg-opt ${p.spine === 'fan' ? 'active' : ''}" data-tr-spine="fan">FAN</button>
+        <div class="bench-seg geo-seg-grid c5">
+          <button type="button" class="bench-seg-btn ${p.spine === 's-curve' ? 'active' : ''}" data-tr-spine="s-curve">S-CURVE</button>
+          <button type="button" class="bench-seg-btn ${p.spine === 'arc' ? 'active' : ''}" data-tr-spine="arc">ARC</button>
+          <button type="button" class="bench-seg-btn ${p.spine === 'spiral' ? 'active' : ''}" data-tr-spine="spiral">SPIRAL</button>
+          <button type="button" class="bench-seg-btn ${p.spine === 'loop' ? 'active' : ''}" data-tr-spine="loop">LOOP</button>
+          <button type="button" class="bench-seg-btn ${p.spine === 'fan' ? 'active' : ''}" data-tr-spine="fan">FAN</button>
         </div>
         <div class="param-top"><span>SLICE SHAPE</span></div>
-        <div class="seg-grid">
-          <button type="button" class="seg-opt ${p.shape === 'circle' ? 'active' : ''}" data-tr-shape="circle">CIRCLE</button>
-          <button type="button" class="seg-opt ${p.shape === 'square' ? 'active' : ''}" data-tr-shape="square">SQUARE</button>
-          <button type="button" class="seg-opt ${p.shape === 'superellipse' ? 'active' : ''}" data-tr-shape="superellipse">SQUIRCLE</button>
-          <button type="button" class="seg-opt ${p.shape === 'pill' ? 'active' : ''}" data-tr-shape="pill">PILL</button>
-          <button type="button" class="seg-opt ${p.shape === 'triangle' ? 'active' : ''}" data-tr-shape="triangle">TRIANGLE</button>
-          <button type="button" class="seg-opt ${p.shape === 'star' ? 'active' : ''}" data-tr-shape="star">STAR</button>
+        <div class="bench-seg geo-seg-grid">
+          <button type="button" class="bench-seg-btn ${p.shape === 'circle' ? 'active' : ''}" data-tr-shape="circle">CIRCLE</button>
+          <button type="button" class="bench-seg-btn ${p.shape === 'square' ? 'active' : ''}" data-tr-shape="square">SQUARE</button>
+          <button type="button" class="bench-seg-btn ${p.shape === 'superellipse' ? 'active' : ''}" data-tr-shape="superellipse">SQUIRCLE</button>
+          <button type="button" class="bench-seg-btn ${p.shape === 'pill' ? 'active' : ''}" data-tr-shape="pill">PILL</button>
+          <button type="button" class="bench-seg-btn ${p.shape === 'triangle' ? 'active' : ''}" data-tr-shape="triangle">TRIANGLE</button>
+          <button type="button" class="bench-seg-btn ${p.shape === 'star' ? 'active' : ''}" data-tr-shape="star">STAR</button>
         </div>
         <div class="param-top"><span>STACK STYLE</span></div>
-        <div class="seg-grid">
-          <button type="button" class="seg-opt ${p.style === 'stacked' ? 'active' : ''}" data-tr-style="stacked">STACKED</button>
-          <button type="button" class="seg-opt ${p.style === 'alternating' ? 'active' : ''}" data-tr-style="alternating">ZEBRA</button>
-          <button type="button" class="seg-opt ${p.style === 'wire' ? 'active' : ''}" data-tr-style="wire">SLINKY</button>
+        <div class="bench-seg geo-seg-grid">
+          <button type="button" class="bench-seg-btn ${p.style === 'stacked' ? 'active' : ''}" data-tr-style="stacked">STACKED</button>
+          <button type="button" class="bench-seg-btn ${p.style === 'alternating' ? 'active' : ''}" data-tr-style="alternating">ZEBRA</button>
+          <button type="button" class="bench-seg-btn ${p.style === 'wire' ? 'active' : ''}" data-tr-style="wire">SLINKY</button>
         </div>
         ${renderSliderHtml({ id: 'tr-slices', label: 'SLICE COUNT', value: p.slices, min: 6, max: 56, hardMin: 3, hardMax: 120, step: 1 })}
         ${renderSliderHtml({ id: 'tr-spread', label: 'PATH SPREAD', value: p.spread, min: 0.15, max: 1.15, hardMin: 0.08, hardMax: 1.5, step: 0.02, decimals: 2 })}
@@ -1309,14 +1349,14 @@ export class GeometerApp {
         flower: 'PETAL WIDTH', pinwheel: 'BLADE SWEEP', orbit: 'ORBIT WIDTH', cluster: 'BODY',
       };
       return `
-        <div class="seg-grid c4">
-          ${modes.map(([m, label]) => `<button type="button" class="seg-opt ${p.mode === m ? 'active' : ''}" data-glyph-mode="${m}">${label}</button>`).join('')}
+        <div class="bench-seg geo-seg-grid c4">
+          ${modes.map(([m, label]) => `<button type="button" class="bench-seg-btn ${p.mode === m ? 'active' : ''}" data-glyph-mode="${m}">${label}</button>`).join('')}
         </div>
         <div class="param-top"><span>RENDER</span></div>
-        <div class="seg-grid">
-          <button type="button" class="seg-opt ${p.style === 'solid' ? 'active' : ''}" data-glyph-style="solid">SOLID</button>
-          <button type="button" class="seg-opt ${p.style === 'outline' ? 'active' : ''}" data-glyph-style="outline">OUTLINE</button>
-          <button type="button" class="seg-opt ${p.style === 'echo' ? 'active' : ''}" data-glyph-style="echo">ECHO</button>
+        <div class="bench-seg geo-seg-grid">
+          <button type="button" class="bench-seg-btn ${p.style === 'solid' ? 'active' : ''}" data-glyph-style="solid">SOLID</button>
+          <button type="button" class="bench-seg-btn ${p.style === 'outline' ? 'active' : ''}" data-glyph-style="outline">OUTLINE</button>
+          <button type="button" class="bench-seg-btn ${p.style === 'echo' ? 'active' : ''}" data-glyph-style="echo">ECHO</button>
         </div>
         ${renderSliderHtml({ id: 'gl-points', label: pointsLabel[p.mode], value: p.points, min: 2, max: 36, hardMin: 2, hardMax: 64, step: 1 })}
         ${renderSliderHtml({ id: 'gl-inner', label: innerLabel[p.mode], value: p.inner, min: 0.04, max: 0.95, hardMin: 0.02, hardMax: 0.98, step: 0.01, decimals: 2 })}
@@ -1342,39 +1382,39 @@ export class GeometerApp {
     const isWave = p.mode === 'wave-block';
     const minGrid = isBauhaus ? 1 : 2;
     return `
-      <div class="seg-grid c2">
-        <button type="button" class="seg-opt ${isBauhaus ? 'active' : ''}" data-sigil-mode="bauhaus-grid">BAUHAUS GRID</button>
-        <button type="button" class="seg-opt ${isStamp ? 'active' : ''}" data-sigil-mode="negative-stamp">SWISS STAMP</button>
-        <button type="button" class="seg-opt ${isWave ? 'active' : ''}" data-sigil-mode="wave-block">WAVE BLOCK</button>
-        <button type="button" class="seg-opt ${p.mode === 'cellular' ? 'active' : ''}" data-sigil-mode="cellular">CELLULAR</button>
+      <div class="bench-seg geo-seg-grid c2">
+        <button type="button" class="bench-seg-btn ${isBauhaus ? 'active' : ''}" data-sigil-mode="bauhaus-grid">BAUHAUS GRID</button>
+        <button type="button" class="bench-seg-btn ${isStamp ? 'active' : ''}" data-sigil-mode="negative-stamp">SWISS STAMP</button>
+        <button type="button" class="bench-seg-btn ${isWave ? 'active' : ''}" data-sigil-mode="wave-block">WAVE BLOCK</button>
+        <button type="button" class="bench-seg-btn ${p.mode === 'cellular' ? 'active' : ''}" data-sigil-mode="cellular">CELLULAR</button>
       </div>
       ${
         isSingle
           ? `
           <div class="param-top"><span>TILE SHAPE</span></div>
-          <div class="seg-grid">
-            <button type="button" class="seg-opt ${p.singleTile === 'auto' ? 'active' : ''}" data-sigil-tile="auto">AUTO</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'quarter-arc' ? 'active' : ''}" data-sigil-tile="quarter-arc">ARC</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'half-arch' ? 'active' : ''}" data-sigil-tile="half-arch">ARCH</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'eye' ? 'active' : ''}" data-sigil-tile="eye">EYE</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'hourglass' ? 'active' : ''}" data-sigil-tile="hourglass">HOURGLS</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'astroid-cut' ? 'active' : ''}" data-sigil-tile="astroid-cut">ASTROID</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'diag-slash' ? 'active' : ''}" data-sigil-tile="diag-slash">SLASH</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'triangle' ? 'active' : ''}" data-sigil-tile="triangle">TRI</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'concentric' ? 'active' : ''}" data-sigil-tile="concentric">FRAME</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'disc' ? 'active' : ''}" data-sigil-tile="disc">DISC</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'pill' ? 'active' : ''}" data-sigil-tile="pill">PILL</button>
-            <button type="button" class="seg-opt ${p.singleTile === 'solid' ? 'active' : ''}" data-sigil-tile="solid">BLOCK</button>
+          <div class="bench-seg geo-seg-grid">
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'auto' ? 'active' : ''}" data-sigil-tile="auto">AUTO</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'quarter-arc' ? 'active' : ''}" data-sigil-tile="quarter-arc">ARC</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'half-arch' ? 'active' : ''}" data-sigil-tile="half-arch">ARCH</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'eye' ? 'active' : ''}" data-sigil-tile="eye">EYE</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'hourglass' ? 'active' : ''}" data-sigil-tile="hourglass">HOURGLS</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'astroid-cut' ? 'active' : ''}" data-sigil-tile="astroid-cut">ASTROID</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'diag-slash' ? 'active' : ''}" data-sigil-tile="diag-slash">SLASH</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'triangle' ? 'active' : ''}" data-sigil-tile="triangle">TRI</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'concentric' ? 'active' : ''}" data-sigil-tile="concentric">FRAME</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'disc' ? 'active' : ''}" data-sigil-tile="disc">DISC</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'pill' ? 'active' : ''}" data-sigil-tile="pill">PILL</button>
+            <button type="button" class="bench-seg-btn ${p.singleTile === 'solid' ? 'active' : ''}" data-sigil-tile="solid">BLOCK</button>
           </div>
           ${
             p.singleTile !== 'auto'
               ? `
               <div class="param-top"><span>ROTATION</span></div>
-              <div class="seg-grid c4">
-                <button type="button" class="seg-opt ${p.singleRot === 0 ? 'active' : ''}" data-sigil-rot="0">0°</button>
-                <button type="button" class="seg-opt ${p.singleRot === 1 ? 'active' : ''}" data-sigil-rot="1">90°</button>
-                <button type="button" class="seg-opt ${p.singleRot === 2 ? 'active' : ''}" data-sigil-rot="2">180°</button>
-                <button type="button" class="seg-opt ${p.singleRot === 3 ? 'active' : ''}" data-sigil-rot="3">270°</button>
+              <div class="bench-seg geo-seg-grid c4">
+                <button type="button" class="bench-seg-btn ${p.singleRot === 0 ? 'active' : ''}" data-sigil-rot="0">0°</button>
+                <button type="button" class="bench-seg-btn ${p.singleRot === 1 ? 'active' : ''}" data-sigil-rot="1">90°</button>
+                <button type="button" class="bench-seg-btn ${p.singleRot === 2 ? 'active' : ''}" data-sigil-rot="2">180°</button>
+                <button type="button" class="bench-seg-btn ${p.singleRot === 3 ? 'active' : ''}" data-sigil-rot="3">270°</button>
               </div>`
               : ''
           }`
@@ -1384,16 +1424,16 @@ export class GeometerApp {
         isStamp
           ? `
           <div class="param-top"><span>STAMP MARK</span></div>
-          <div class="seg-grid">
-            <button type="button" class="seg-opt ${p.stampStyle === 'auto' ? 'active' : ''}" data-sigil-stamp="auto">AUTO</button>
-            <button type="button" class="seg-opt ${p.stampStyle === 'astroid' ? 'active' : ''}" data-sigil-stamp="astroid">ASTROID</button>
-            <button type="button" class="seg-opt ${p.stampStyle === 'utrack' ? 'active' : ''}" data-sigil-stamp="utrack">U-TRACK</button>
-            <button type="button" class="seg-opt ${p.stampStyle === 'clover' ? 'active' : ''}" data-sigil-stamp="clover">CLOVER</button>
-            <button type="button" class="seg-opt ${p.stampStyle === 'striped-disc' ? 'active' : ''}" data-sigil-stamp="striped-disc">STRIPED</button>
-            <button type="button" class="seg-opt ${p.stampStyle === 'pinwheel' ? 'active' : ''}" data-sigil-stamp="pinwheel">PINWHEEL</button>
-            <button type="button" class="seg-opt ${p.stampStyle === 'bracket' ? 'active' : ''}" data-sigil-stamp="bracket">BRACKET</button>
-            <button type="button" class="seg-opt ${p.stampStyle === 'maze' ? 'active' : ''}" data-sigil-stamp="maze">MAZE</button>
-            <button type="button" class="seg-opt ${p.stampStyle === 'eclipse' ? 'active' : ''}" data-sigil-stamp="eclipse">ECLIPSE</button>
+          <div class="bench-seg geo-seg-grid">
+            <button type="button" class="bench-seg-btn ${p.stampStyle === 'auto' ? 'active' : ''}" data-sigil-stamp="auto">AUTO</button>
+            <button type="button" class="bench-seg-btn ${p.stampStyle === 'astroid' ? 'active' : ''}" data-sigil-stamp="astroid">ASTROID</button>
+            <button type="button" class="bench-seg-btn ${p.stampStyle === 'utrack' ? 'active' : ''}" data-sigil-stamp="utrack">U-TRACK</button>
+            <button type="button" class="bench-seg-btn ${p.stampStyle === 'clover' ? 'active' : ''}" data-sigil-stamp="clover">CLOVER</button>
+            <button type="button" class="bench-seg-btn ${p.stampStyle === 'striped-disc' ? 'active' : ''}" data-sigil-stamp="striped-disc">STRIPED</button>
+            <button type="button" class="bench-seg-btn ${p.stampStyle === 'pinwheel' ? 'active' : ''}" data-sigil-stamp="pinwheel">PINWHEEL</button>
+            <button type="button" class="bench-seg-btn ${p.stampStyle === 'bracket' ? 'active' : ''}" data-sigil-stamp="bracket">BRACKET</button>
+            <button type="button" class="bench-seg-btn ${p.stampStyle === 'maze' ? 'active' : ''}" data-sigil-stamp="maze">MAZE</button>
+            <button type="button" class="bench-seg-btn ${p.stampStyle === 'eclipse' ? 'active' : ''}" data-sigil-stamp="eclipse">ECLIPSE</button>
           </div>`
           : ''
       }
@@ -1401,12 +1441,12 @@ export class GeometerApp {
         isWave
           ? `
           <div class="param-top"><span>WAVE STYLE</span></div>
-          <div class="seg-grid c5">
-            <button type="button" class="seg-opt ${p.waveStyle === 'auto' ? 'active' : ''}" data-sigil-wave="auto">AUTO</button>
-            <button type="button" class="seg-opt ${p.waveStyle === 'sawtooth' ? 'active' : ''}" data-sigil-wave="sawtooth">SAW</button>
-            <button type="button" class="seg-opt ${p.waveStyle === 'offset-bars' ? 'active' : ''}" data-sigil-wave="offset-bars">BARS</button>
-            <button type="button" class="seg-opt ${p.waveStyle === 'chevron' ? 'active' : ''}" data-sigil-wave="chevron">CHEV</button>
-            <button type="button" class="seg-opt ${p.waveStyle === 'barcode' ? 'active' : ''}" data-sigil-wave="barcode">CODE</button>
+          <div class="bench-seg geo-seg-grid c5">
+            <button type="button" class="bench-seg-btn ${p.waveStyle === 'auto' ? 'active' : ''}" data-sigil-wave="auto">AUTO</button>
+            <button type="button" class="bench-seg-btn ${p.waveStyle === 'sawtooth' ? 'active' : ''}" data-sigil-wave="sawtooth">SAW</button>
+            <button type="button" class="bench-seg-btn ${p.waveStyle === 'offset-bars' ? 'active' : ''}" data-sigil-wave="offset-bars">BARS</button>
+            <button type="button" class="bench-seg-btn ${p.waveStyle === 'chevron' ? 'active' : ''}" data-sigil-wave="chevron">CHEV</button>
+            <button type="button" class="bench-seg-btn ${p.waveStyle === 'barcode' ? 'active' : ''}" data-sigil-wave="barcode">CODE</button>
           </div>`
           : ''
       }
@@ -1414,11 +1454,11 @@ export class GeometerApp {
         !isStamp && !isSingle
           ? `
           <div class="param-top"><span>SYMMETRY</span></div>
-          <div class="seg-grid c4">
-            <button type="button" class="seg-opt ${p.symmetry === 'quad' ? 'active' : ''}" data-sigil-sym="quad">QUAD</button>
-            <button type="button" class="seg-opt ${p.symmetry === 'mirror-x' ? 'active' : ''}" data-sigil-sym="mirror-x">MIRROR</button>
-            <button type="button" class="seg-opt ${p.symmetry === 'rotational' ? 'active' : ''}" data-sigil-sym="rotational">ROTATE</button>
-            <button type="button" class="seg-opt ${p.symmetry === 'free' ? 'active' : ''}" data-sigil-sym="free">FREE</button>
+          <div class="bench-seg geo-seg-grid c4">
+            <button type="button" class="bench-seg-btn ${p.symmetry === 'quad' ? 'active' : ''}" data-sigil-sym="quad">QUAD</button>
+            <button type="button" class="bench-seg-btn ${p.symmetry === 'mirror-x' ? 'active' : ''}" data-sigil-sym="mirror-x">MIRROR</button>
+            <button type="button" class="bench-seg-btn ${p.symmetry === 'rotational' ? 'active' : ''}" data-sigil-sym="rotational">ROTATE</button>
+            <button type="button" class="bench-seg-btn ${p.symmetry === 'free' ? 'active' : ''}" data-sigil-sym="free">FREE</button>
           </div>`
           : ''
       }
@@ -1467,25 +1507,25 @@ export class GeometerApp {
   }
 
   private updatePaletteBadge(): void {
-    const badge = this.inspectorEl.querySelector('.acc-head[data-acc="palette"] .acc-badge');
+    const badge = this.inspectorEl.querySelector('.bench-section-toggle[data-acc="palette"] .bench-section-badge');
     if (badge) badge.textContent = this.paletteBadge();
   }
 
   private renderPlateControls(): string {
     return `
       <div class="param-top"><span>CANVAS ASPECT</span></div>
-      <div class="seg-grid c5">
+      <div class="bench-seg geo-seg-grid c5">
         ${ASPECT_SPECS.map((a) => {
           const short = a.id === 'LETTER' ? 'LTR' : a.id.replace('x', '×');
-          return `<button type="button" class="seg-opt ${this.doc.aspect === a.id ? 'active' : ''}" data-aspect="${a.id}" title="${esc(a.printNote ? `${a.label} (${a.printNote})` : a.label)}">${short}</button>`;
+          return `<button type="button" class="bench-seg-btn ${this.doc.aspect === a.id ? 'active' : ''}" data-aspect="${a.id}" title="${esc(a.printNote ? `${a.label} (${a.printNote})` : a.label)}">${short}</button>`;
         }).join('')}
       </div>
       <div class="param-top"><span>PLATE FRAME</span></div>
-      <div class="seg-grid c4">
-        <button type="button" class="seg-opt ${this.doc.frameStyle === 'none' ? 'active' : ''}" data-frame="none">NONE</button>
-        <button type="button" class="seg-opt ${this.doc.frameStyle === 'hairline' ? 'active' : ''}" data-frame="hairline">RULE</button>
-        <button type="button" class="seg-opt ${this.doc.frameStyle === 'crops' ? 'active' : ''}" data-frame="crops">CROPS</button>
-        <button type="button" class="seg-opt ${this.doc.frameStyle === 'spec-plate' ? 'active' : ''}" data-frame="spec-plate">SPEC</button>
+      <div class="bench-seg geo-seg-grid c4">
+        <button type="button" class="bench-seg-btn ${this.doc.frameStyle === 'none' ? 'active' : ''}" data-frame="none">NONE</button>
+        <button type="button" class="bench-seg-btn ${this.doc.frameStyle === 'hairline' ? 'active' : ''}" data-frame="hairline">RULE</button>
+        <button type="button" class="bench-seg-btn ${this.doc.frameStyle === 'crops' ? 'active' : ''}" data-frame="crops">CROPS</button>
+        <button type="button" class="bench-seg-btn ${this.doc.frameStyle === 'spec-plate' ? 'active' : ''}" data-frame="spec-plate">SPEC</button>
       </div>
       ${renderSliderHtml({ id: 'p-stroke', label: 'STROKE WEIGHT', value: this.doc.strokeWidth, min: 0.6, max: 5.5, hardMin: 0.3, hardMax: 16, step: 0.1, decimals: 1, unit: 'px' })}
       ${renderSliderHtml({ id: 'p-scale', label: 'ARTWORK SCALE', value: this.doc.scale, min: 0.55, max: 1.35, hardMin: 0.25, hardMax: 2.2, step: 0.02, decimals: 2, unit: '×' })}
