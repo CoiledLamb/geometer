@@ -1,4 +1,12 @@
-import { getBenchPalette } from 'brutalbench/palettes';
+import {
+  type BenchPaletteSpec,
+  getBenchPalette,
+  inkOf,
+  isLightInk,
+  spotOf,
+  toBenchPaletteSpec,
+  tonesOf,
+} from 'brutalbench/palettes';
 import type { GeometerDocument, ResolvedPlateColors } from '../types';
 
 export interface Vec2 {
@@ -89,24 +97,21 @@ export function circleArcD(
   return `M${f(x0)} ${f(y0)}A${f(r)} ${f(r)} 0 ${large} ${sweep} ${f(x1)} ${f(y1)}`;
 }
 
+/** The document's palette: its inline copy when custom, else the bench palette by id. */
+export function resolveDocPalette(doc: GeometerDocument): BenchPaletteSpec {
+  return doc.palette ? toBenchPaletteSpec({ ...doc.palette, id: doc.paletteId }) : getBenchPalette(doc.paletteId);
+}
+
 export function resolvePlateColors(doc: GeometerDocument): ResolvedPlateColors {
-  const pal = getBenchPalette(doc.paletteId);
-  if (doc.useCustomColors) {
-    return {
-      paper: doc.transparentGround ? null : doc.paper,
-      paperSolid: doc.paper,
-      ink: doc.ink,
-      muted: doc.ink,
-      spot: doc.spot,
-    };
-  }
-  const isAlpha = doc.transparentGround || pal.bg === null;
+  const pal = resolveDocPalette(doc);
+  const ink = inkOf(pal);
   return {
-    paper: isAlpha ? null : pal.bg,
-    paperSolid: pal.bg ?? (pal.isLightInk ? '#0A0A0A' : '#EBE7DF'),
-    ink: pal.tones[0],
-    muted: pal.tones[2] ?? pal.tones[1],
-    spot: pal.spotInk ?? pal.tones[1],
+    paper: doc.transparentGround || pal.ground === null ? null : pal.ground,
+    paperSolid: pal.ground ?? (isLightInk(pal) ? '#0A0A0A' : '#EBE7DF'),
+    ink,
+    // A duotone has no middle tone, so its muted ink is the ink itself.
+    muted: pal.ramp.length >= 3 ? tonesOf(pal, 4)[2] : ink,
+    spot: spotOf(pal),
   };
 }
 
