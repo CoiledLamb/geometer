@@ -291,6 +291,8 @@
 
 .geo-surface {
   position: relative;
+  /* never let the flex stage squash the artboard: the viewport scales it with a transform */
+  flex: none;
   transform-origin: center center;
   box-shadow: var(--frame-shadow);
   background: var(--bg-app);
@@ -756,4 +758,82 @@ input[type='range'] {
   background: var(--cta-bg);
   border-color: var(--cta-bg);
   color: var(--cta-fg);
+}
+
+.geo-inspector .bench-sendto-wrap {
+  display: flex;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.geo-inspector .bench-sendto-menu {
+  left: 0;
+  right: 0;
+}
+
+/* ==================== NARROW SCREENS ==================== */
+/* laptops: give the 8 generator tabs room instead of hiding 07/08 under the export bar */
+@media (max-width: 1320px) {
+  .geo-topbar .brand-wordmark {
+    display: none;
+  }
+  .geo-tab {
+    padding: 0 9px;
+    gap: 5px;
+  }
+}
+
+@media (max-width: 1040px) {
+  .geo-tab > span:not(.geo-tab-num) {
+    display: none;
+  }
+  .geo-tab .geo-tab-num {
+    color: inherit;
+  }
+}
+
+/* phones / portrait tablets: stack stage over inspector, page scrolls */
+@media (max-width: 760px) {
+  html,
+  body,
+  #app {
+    height: auto;
+    overflow: auto;
+  }
+  .geo-shell {
+    grid-template-rows: auto auto;
+    height: auto;
+  }
+  .geo-topbar {
+    grid-template-columns: auto 1fr;
+  }
+  .geo-export-bar {
+    grid-column: 1 / -1;
+    border-left: none;
+    border-top: 1px solid var(--border-hard);
+    min-height: 40px;
+  }
+  .geo-body {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .geo-stage-col {
+    height: 70vh;
+    min-height: 360px;
+  }
+  .geo-toolbar {
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+  .geo-toolbar-group {
+    flex-shrink: 0;
+  }
+  .geo-status-bar #status-right {
+    display: none;
+  }
+  .geo-inspector {
+    border-left: none;
+    border-top: 1px solid var(--border-hard);
+    overflow: visible;
+  }
 }
