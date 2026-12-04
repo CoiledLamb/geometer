@@ -1,4 +1,4 @@
-import { Noise2D, PRNG } from 'mimeographist/core';
+import { Noise2D, PRNG } from 'brutalbench/prng';
 import type { GeneratedLayers, SigilParams } from '../../types';
 import { clamp, f, GeneratorContext, lerp, polylineToD, Vec2 } from '../math';
 

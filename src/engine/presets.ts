@@ -1,4 +1,4 @@
-import { PRNG, randomSeedString } from 'mimeographist/core';
+import { PRNG, randomSeedString } from 'brutalbench/prng';
 import type {
   GeneratorDraftMap,
   GeneratorId,
@@ -957,8 +957,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
 ];
 
 export function shuffleActiveGenerator(doc: GeometerDocument): void {
-  // mimeographist's helper prefixes MG-; geometer seeds read GEO-xxxx like the default
-  const nextSeed = `GEO-${randomSeedString().slice(-4).toUpperCase()}`;
+  const nextSeed = randomSeedString('GEO-', 4);
   doc.seed = nextSeed;
   const rng = new PRNG(`shuffle:${doc.activeGenerator}:${nextSeed}`);
 
