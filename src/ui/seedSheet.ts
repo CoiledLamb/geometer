@@ -19,6 +19,8 @@ export interface SeedSheetOptions {
   /** Called when a cell is picked; receives a standalone copy of that variant's document. */
   onPick: (variant: GeometerDocument, opts: { keepOpen: boolean }) => void;
   onOpenChange?: (open: boolean) => void;
+  /** Export these plates as a pack: the kept ones, or every cell on the sheet when nothing is kept. */
+  onExport?: (docs: GeometerDocument[]) => void | Promise<void>;
 }
 
 const CELLS_PER_FRAME = 4;
@@ -56,6 +58,12 @@ export class SeedSheet {
   private urls: string[] = [];
   private renderToken = 0;
   private refreshTimer: number | null = null;
+  /** Kept plates, frozen as they looked when kept; survives rerolls and generator switches. */
+  private kept = new Map<string, GeometerDocument>();
+  private exporting = false;
+  private readonly keptEl: HTMLElement;
+  private readonly exportBtn: HTMLButtonElement;
+  private readonly clearBtn: HTMLButtonElement;
 
   constructor(host: HTMLElement, opts: SeedSheetOptions) {
     this.opts = opts;
@@ -81,10 +89,20 @@ export class SeedSheet {
         </div>
       </div>
       <div class="geo-sheet-grid" role="list"></div>
-      <p class="geo-sheet-hint">CLICK A CELL TO USE IT · SHIFT+CLICK KEEPS THE SHEET OPEN · EDITS IN THE INSPECTOR APPLY TO EVERY CELL</p>
+      <div class="geo-sheet-foot">
+        <p class="geo-sheet-hint">CLICK = USE · SHIFT+CLICK = USE, STAY HERE · ＋ = KEEP FOR PACK (SURVIVES REROLL)</p>
+        <div class="geo-sheet-pack">
+          <span class="geo-sheet-kept" data-role="kept"></span>
+          <button type="button" class="tb-btn" data-act="clear-kept" title="Forget every kept plate">CLEAR</button>
+          <button type="button" class="tb-btn handoff" data-act="export" title="Zip of SVG + PNG + recipes + contact sheet, CC0">EXPORT PACK</button>
+        </div>
+      </div>
     `;
     this.gridEl = this.el.querySelector('.geo-sheet-grid')!;
     this.titleEl = this.el.querySelector('#geo-sheet-title')!;
+    this.keptEl = this.el.querySelector('[data-role="kept"]')!;
+    this.exportBtn = this.el.querySelector('[data-act="export"]')!;
+    this.clearBtn = this.el.querySelector('[data-act="clear-kept"]')!;
     host.appendChild(this.el);
     // the sheet sits inside the stage; keep its scrolling and clicks away from the plate's pan/zoom
     for (const type of ['wheel', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
@@ -109,14 +127,30 @@ export class SeedSheet {
     this.el.querySelector('[data-act="reroll"]')!.addEventListener('click', () => this.reroll());
     this.el.querySelector('[data-act="close"]')!.addEventListener('click', () => this.setOpen(false));
 
+    this.clearBtn.addEventListener('click', () => {
+      this.kept.clear();
+      this.syncKeepMarks();
+    });
+    this.exportBtn.addEventListener('click', () => void this.exportPack());
+
     this.gridEl.addEventListener('click', (ev) => {
-      const cell = (ev.target as HTMLElement).closest<HTMLButtonElement>('.geo-sheet-cell');
+      const target = ev.target as HTMLElement;
+      const cell = target.closest<HTMLElement>('.geo-sheet-cell');
       if (!cell) return;
       const variant = this.variants[Number(cell.dataset.index)];
-      if (variant) this.opts.onPick(cloneDoc(variant), { keepOpen: ev.shiftKey });
+      if (!variant) return;
+      if (target.closest('.geo-sheet-keep')) {
+        const key = this.keyOf(variant);
+        if (this.kept.has(key)) this.kept.delete(key);
+        else this.kept.set(key, cloneDoc(variant));
+        this.syncKeepMarks();
+        return;
+      }
+      if (target.closest('.geo-sheet-pick')) this.opts.onPick(cloneDoc(variant), { keepOpen: ev.shiftKey });
     });
 
     this.syncControls();
+    this.syncKeepMarks();
   }
 
   isOpen(): boolean {
@@ -165,6 +199,52 @@ export class SeedSheet {
   destroy(): void {
     this.setOpen(false);
     this.el.remove();
+  }
+
+  getKeptCount(): number {
+    return this.kept.size;
+  }
+
+  private keyOf(doc: GeometerDocument): string {
+    return `${doc.activeGenerator}:${this.vary}:${doc.seed}`;
+  }
+
+  private syncKeepMarks(): void {
+    this.gridEl.querySelectorAll<HTMLElement>('.geo-sheet-cell').forEach((cell) => {
+      const v = this.variants[Number(cell.dataset.index)];
+      const on = Boolean(v && this.kept.has(this.keyOf(v)));
+      cell.classList.toggle('is-kept', on);
+      const btn = cell.querySelector<HTMLButtonElement>('.geo-sheet-keep');
+      if (btn) {
+        btn.textContent = on ? '✓' : '＋';
+        btn.setAttribute('aria-pressed', String(on));
+        btn.title = on ? 'Kept for the pack (click to drop)' : 'Keep for the pack';
+      }
+    });
+    const n = this.kept.size;
+    this.keptEl.textContent = n > 0 ? `KEPT ${n}` : 'NOTHING KEPT · EXPORTS ALL CELLS';
+    this.clearBtn.disabled = n === 0 || this.exporting;
+    this.exportBtn.disabled = this.exporting;
+    if (!this.exporting) this.exportBtn.textContent = `EXPORT PACK (${n > 0 ? n : this.count})`;
+  }
+
+  private async exportPack(): Promise<void> {
+    if (this.exporting || !this.opts.onExport) return;
+    const docs = this.kept.size > 0 ? [...this.kept.values()] : this.variants.filter(Boolean);
+    if (docs.length === 0) return;
+    this.exporting = true;
+    this.syncKeepMarks();
+    try {
+      await this.opts.onExport(docs.map(cloneDoc));
+    } finally {
+      this.exporting = false;
+      this.syncKeepMarks();
+    }
+  }
+
+  /** Lets the host show progress on the export button while a pack builds. */
+  setExportProgress(done: number, total: number): void {
+    if (this.exporting) this.exportBtn.textContent = `PACKING ${done}/${total}`;
   }
 
   private reseed(): void {
@@ -236,6 +316,7 @@ export class SeedSheet {
     const base = this.base;
     const gen = GENERATOR_LIST.find((g) => g.id === base.activeGenerator)!;
     this.titleEl.textContent = `SEED SHEET · ${gen.code} ${gen.label} · ${this.count}`;
+    if (!this.exporting) this.exportBtn.textContent = `EXPORT PACK (${this.kept.size || this.count})`;
 
     const seeds = this.seeds.slice(0, this.count);
     this.variants = new Array(seeds.length);
@@ -243,16 +324,17 @@ export class SeedSheet {
     this.urls = [];
 
     // Reuse cells when the count didn't change, so a live edit doesn't flash the grid.
-    let cells = Array.from(this.gridEl.children) as HTMLButtonElement[];
+    let cells = Array.from(this.gridEl.children) as HTMLElement[];
     if (cells.length !== seeds.length) {
       this.gridEl.replaceChildren();
       cells = seeds.map((_, i) => {
-        const cell = document.createElement('button');
-        cell.type = 'button';
+        const cell = document.createElement('div');
         cell.className = 'geo-sheet-cell is-pending';
         cell.dataset.index = String(i);
         cell.setAttribute('role', 'listitem');
-        cell.innerHTML = `<span class="geo-sheet-thumb"><img alt="" decoding="async" /></span><span class="geo-sheet-seed"></span>`;
+        cell.innerHTML = `
+          <button type="button" class="geo-sheet-pick"><span class="geo-sheet-thumb"><img alt="" decoding="async" /></span><span class="geo-sheet-seed"></span></button>
+          <button type="button" class="geo-sheet-keep" aria-pressed="false">＋</button>`;
         this.gridEl.appendChild(cell);
         return cell;
       });
@@ -277,10 +359,12 @@ export class SeedSheet {
         thumb.classList.toggle('alpha-light-check', alpha && isDarkHex(built.colors.ink));
         cell.querySelector('img')!.src = url;
         cell.querySelector('.geo-sheet-seed')!.textContent = variant.seed;
-        cell.title = `Use ${variant.seed} (${built.metaLabel})`;
-        cell.setAttribute('aria-label', `Use variant ${variant.seed}`);
+        const pick = cell.querySelector<HTMLButtonElement>('.geo-sheet-pick')!;
+        pick.title = `Use ${variant.seed} (${built.metaLabel})`;
+        pick.setAttribute('aria-label', `Use variant ${variant.seed}`);
         cell.classList.remove('is-pending');
       }
+      this.syncKeepMarks();
       if (i < seeds.length) {
         requestAnimationFrame(step);
       } else {

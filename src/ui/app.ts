@@ -30,6 +30,7 @@ import {
   shuffleActiveGenerator,
 } from '../engine/presets';
 import { normalizeGeometerDoc } from '../engine/docCodec';
+import { buildGeometerPack } from '../engine/pack';
 import { SeedSheet } from './seedSheet';
 import { buildGeometerSvg, BuiltSvgResult, renderSvgToPngBlob } from '../engine/renderer';
 import {
@@ -444,6 +445,7 @@ export class GeometerApp {
         this.pushHistorySnapshot();
         showBenchToast(`USING ${variant.seed}`, { tone: 'signal', durationMs: 1300 });
       },
+      onExport: (docs) => this.exportPack(docs),
       onOpenChange: (open) => {
         this.sheetBtn.classList.toggle('active', open);
         this.sheetBtn.setAttribute('aria-pressed', String(open));
@@ -1886,6 +1888,19 @@ export class GeometerApp {
     const slug = `${this.doc.activeGenerator}-${this.doc.seed.toLowerCase()}`;
     downloadTextFile(`geometer-${slug}.svg`, this.lastBuild.svg, 'image/svg+xml;charset=utf-8');
     showBenchToast(`EXPORTED geometer-${slug}.svg`, { tone: 'signal' });
+  }
+
+  private async exportPack(docs: GeometerDocument[]): Promise<void> {
+    try {
+      const pack = await buildGeometerPack(docs, {
+        pngScale: this.pngScale,
+        onProgress: (done, total) => this.sheet?.setExportProgress(done, total),
+      });
+      downloadBlob(pack.fileName, new Blob([pack.bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }));
+      showBenchToast(`EXPORTED ${pack.plateCount}-PLATE PACK · CC0`, { tone: 'signal' });
+    } catch {
+      showBenchToast('PACK EXPORT FAILED', { tone: 'warn' });
+    }
   }
 
   private async handleDownloadPng(): Promise<void> {
