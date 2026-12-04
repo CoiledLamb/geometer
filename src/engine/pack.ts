@@ -7,6 +7,8 @@ const CC0_URL = 'https://creativecommons.org/publicdomain/zero/1.0/';
 
 export interface PackOptions {
   pngScale: 1 | 2 | 4;
+  /** false = SVG-only pack (no png/ folder); the contact sheet is still included. Default true. */
+  includePng?: boolean;
   /** Called after each plate is rasterized, for a progress readout. */
   onProgress?: (done: number, total: number) => void;
   date?: Date;
@@ -72,7 +74,7 @@ function licenseText(): string {
   ].join('\n');
 }
 
-function readmeText(docs: GeometerDocument[], stems: string[], scale: number, when: Date): string {
+function readmeText(docs: GeometerDocument[], stems: string[], scale: number | null, when: Date): string {
   const gens = [...new Set(docs.map((d) => d.activeGenerator))]
     .map((id) => GENERATOR_LIST.find((g) => g.id === id)?.label ?? id.toUpperCase())
     .join(', ');
@@ -83,7 +85,9 @@ function readmeText(docs: GeometerDocument[], stems: string[], scale: number, wh
     '',
     'WHAT IS IN HERE',
     '  svg/            vector plates, ready for Illustrator, Inkscape, Figma, Affinity',
-    `  png/            the same plates as ${scale}x PNG (transparent where the plate has an alpha ground)`,
+    ...(scale === null
+      ? []
+      : [`  png/            the same plates as ${scale}x PNG (transparent where the plate has an alpha ground)`]),
     '  recipes/        one .json per plate: drop it on GEOMETER to reopen and keep tweaking',
     '  contact-sheet.png  every plate at a glance, labelled by file name',
     '',
@@ -172,6 +176,7 @@ async function buildContactSheet(svgs: string[], stems: string[], sizes: Array<[
  */
 export async function buildGeometerPack(docs: GeometerDocument[], opts: PackOptions): Promise<BuiltPack> {
   const when = opts.date ?? new Date();
+  const includePng = opts.includePng ?? true;
   const used = new Set<string>();
   const stems: string[] = [];
   const svgs: string[] = [];
@@ -187,18 +192,18 @@ export async function buildGeometerPack(docs: GeometerDocument[], opts: PackOpti
     svgs.push(built.svg);
     sizes.push([built.width, built.height]);
 
-    const png = await renderSvgToPngBlob(built.svg, built.width, built.height, opts.pngScale);
-    entries.push(
-      { name: `svg/${stem}.svg`, data: svg },
-      { name: `png/${stem}.png`, data: new Uint8Array(await png.arrayBuffer()) },
-      { name: `recipes/${stem}.json`, data: `${JSON.stringify(doc, null, 2)}\n` }
-    );
+    entries.push({ name: `svg/${stem}.svg`, data: svg });
+    if (includePng) {
+      const png = await renderSvgToPngBlob(built.svg, built.width, built.height, opts.pngScale);
+      entries.push({ name: `png/${stem}.png`, data: new Uint8Array(await png.arrayBuffer()) });
+    }
+    entries.push({ name: `recipes/${stem}.json`, data: `${JSON.stringify(doc, null, 2)}\n` });
     opts.onProgress?.(i + 1, docs.length);
   }
 
   const sheet = await buildContactSheet(svgs, stems, sizes);
   entries.unshift(
-    { name: 'README.txt', data: readmeText(docs, stems, opts.pngScale, when) },
+    { name: 'README.txt', data: readmeText(docs, stems, includePng ? opts.pngScale : null, when) },
     { name: 'LICENSE.txt', data: licenseText() },
     { name: 'contact-sheet.png', data: new Uint8Array(await sheet.arrayBuffer()) }
   );

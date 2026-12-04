@@ -12,6 +12,9 @@ export type SeedSheetVary = 'remix' | 'near';
 
 const NEAR_AMOUNT = 0.35;
 
+/** 'svg-png' = SVG + PNG per plate; 'svg' = vectors only (much smaller, much faster). */
+export type PackFormat = 'svg-png' | 'svg';
+
 export const SEED_SHEET_COUNTS = [12, 24, 48] as const;
 export type SeedSheetCount = (typeof SEED_SHEET_COUNTS)[number];
 
@@ -20,7 +23,7 @@ export interface SeedSheetOptions {
   onPick: (variant: GeometerDocument, opts: { keepOpen: boolean }) => void;
   onOpenChange?: (open: boolean) => void;
   /** Export these plates as a pack: the kept ones, or every cell on the sheet when nothing is kept. */
-  onExport?: (docs: GeometerDocument[]) => void | Promise<void>;
+  onExport?: (docs: GeometerDocument[], format: PackFormat) => void | Promise<void>;
 }
 
 const CELLS_PER_FRAME = 4;
@@ -61,6 +64,7 @@ export class SeedSheet {
   /** Kept plates, frozen as they looked when kept; survives rerolls and generator switches. */
   private kept = new Map<string, GeometerDocument>();
   private exporting = false;
+  private format: PackFormat = 'svg-png';
   private readonly keptEl: HTMLElement;
   private readonly exportBtn: HTMLButtonElement;
   private readonly clearBtn: HTMLButtonElement;
@@ -93,6 +97,10 @@ export class SeedSheet {
         <p class="geo-sheet-hint">CLICK = USE · SHIFT+CLICK = USE, STAY HERE · ＋ = KEEP FOR PACK (SURVIVES REROLL)</p>
         <div class="geo-sheet-pack">
           <span class="geo-sheet-kept" data-role="kept"></span>
+          <div class="geo-seg" role="group" aria-label="Pack contents">
+            <button type="button" class="geo-seg-btn" data-format="svg-png" title="SVG + PNG for every plate">SVG+PNG</button>
+            <button type="button" class="geo-seg-btn" data-format="svg" title="Vectors only: smaller and faster">SVG ONLY</button>
+          </div>
           <button type="button" class="tb-btn" data-act="clear-kept" title="Forget every kept plate">CLEAR</button>
           <button type="button" class="tb-btn handoff" data-act="export" title="Zip of SVG + PNG + recipes + contact sheet, CC0">EXPORT PACK</button>
         </div>
@@ -132,6 +140,12 @@ export class SeedSheet {
       this.syncKeepMarks();
     });
     this.exportBtn.addEventListener('click', () => void this.exportPack());
+    this.el.querySelectorAll<HTMLButtonElement>('[data-format]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        this.format = btn.dataset.format as PackFormat;
+        this.syncControls();
+      })
+    );
 
     this.gridEl.addEventListener('click', (ev) => {
       const target = ev.target as HTMLElement;
@@ -235,7 +249,7 @@ export class SeedSheet {
     this.exporting = true;
     this.syncKeepMarks();
     try {
-      await this.opts.onExport(docs.map(cloneDoc));
+      await this.opts.onExport(docs.map(cloneDoc), this.format);
     } finally {
       this.exporting = false;
       this.syncKeepMarks();
@@ -299,6 +313,11 @@ export class SeedSheet {
   private syncControls(): void {
     this.el.querySelectorAll<HTMLButtonElement>('[data-vary]').forEach((b) => {
       const on = b.dataset.vary === this.vary;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    this.el.querySelectorAll<HTMLButtonElement>('[data-format]').forEach((b) => {
+      const on = b.dataset.format === this.format;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
     });

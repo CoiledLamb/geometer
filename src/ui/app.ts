@@ -445,7 +445,7 @@ export class GeometerApp {
         this.pushHistorySnapshot();
         showBenchToast(`USING ${variant.seed}`, { tone: 'signal', durationMs: 1300 });
       },
-      onExport: (docs) => this.exportPack(docs),
+      onExport: (docs, format) => this.exportPack(docs, format === 'svg-png'),
       onOpenChange: (open) => {
         this.sheetBtn.classList.toggle('active', open);
         this.sheetBtn.setAttribute('aria-pressed', String(open));
@@ -1890,10 +1890,11 @@ export class GeometerApp {
     showBenchToast(`EXPORTED geometer-${slug}.svg`, { tone: 'signal' });
   }
 
-  private async exportPack(docs: GeometerDocument[]): Promise<void> {
+  private async exportPack(docs: GeometerDocument[], includePng: boolean): Promise<void> {
     try {
       const pack = await buildGeometerPack(docs, {
         pngScale: this.pngScale,
+        includePng,
         onProgress: (done, total) => this.sheet?.setExportProgress(done, total),
       });
       downloadBlob(pack.fileName, new Blob([pack.bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }));
