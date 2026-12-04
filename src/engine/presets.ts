@@ -121,6 +121,9 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       roundness: 0.65,
       gap: 0.08,
       accentTiles: true,
+      vary: 0,
+      treatment: 'solid',
+      frame: 'native',
     },
     glyph: {
       mode: 'sparkle',
@@ -932,6 +935,9 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.sigil = {
         ...doc.params.sigil,
+        vary: 0,
+        treatment: 'solid',
+        frame: 'native',
         mode: 'bauhaus-grid',
         symmetry: 'quad',
         gridSize: 3,
@@ -950,6 +956,9 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.sigil = {
         ...doc.params.sigil,
+        vary: 0,
+        treatment: 'solid',
+        frame: 'native',
         mode: 'negative-stamp',
         stampStyle: 'auto',
         symmetry: 'quad',
@@ -969,6 +978,9 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.sigil = {
         ...doc.params.sigil,
+        vary: 0,
+        treatment: 'solid',
+        frame: 'native',
         mode: 'wave-block',
         waveStyle: 'auto',
         symmetry: 'mirror-x',
@@ -988,6 +1000,9 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.sigil = {
         ...doc.params.sigil,
+        vary: 0,
+        treatment: 'solid',
+        frame: 'native',
         mode: 'cellular',
         symmetry: 'quad',
         gridSize: 5,
@@ -1211,12 +1226,22 @@ export function shuffleActiveGenerator(doc: GeometerDocument, seed?: string): vo
       gridSize: isSingle
         ? 1
         : doc.params.sigil.mode === 'cellular'
-        ? rng.int(4, 7)
+        ? rng.int(2, 5)
         : rng.int(2, 5),
-      density: Math.round(rng.range(0.52, 0.88) * 100) / 100,
+      // cellular fills solid quickly, so it shuffles thinner
+      density:
+        Math.round(
+          (doc.params.sigil.mode === 'cellular' ? rng.range(0.35, 0.7) : rng.range(0.52, 0.88)) * 100
+        ) / 100,
       roundness: Math.round(rng.range(0, 1) * 100) / 100,
       gap: rng.next() < 0.45 ? 0 : Math.round(rng.range(0.04, 0.14) * 100) / 100,
       accentTiles: true,
+      vary: doc.params.sigil.mode === 'bauhaus-grid' ? doc.params.sigil.vary : Math.round(rng.range(0.5, 1) * 20) / 20,
+      treatment: rng.pick(['solid', 'solid', 'outline', 'knockout'] as const),
+      frame:
+        doc.params.sigil.mode === 'negative-stamp'
+          ? rng.pick(['native', 'native', 'square', 'circle', 'hex'] as const)
+          : doc.params.sigil.frame,
     };
   }
 }

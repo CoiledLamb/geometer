@@ -154,6 +154,12 @@ export interface SigilParams {
   roundness: number;
   gap: number;
   accentTiles: boolean;
+  /** 0 = the original drawing for a seed; higher lets the seed vary counts, angles and shapes. */
+  vary: number;
+  /** SOLID ink, OUTLINE strokes, or KNOCKOUT (mark cut out of an ink block). */
+  treatment: 'solid' | 'outline' | 'knockout';
+  /** Outer silhouette for the stamps that have one; 'native' keeps each stamp's own. */
+  frame: 'native' | 'square' | 'circle' | 'hex';
 }
 
 export interface GlyphParams {
