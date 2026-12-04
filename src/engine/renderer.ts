@@ -9,6 +9,7 @@ import { generateGlobe } from './generators/globe';
 import { generateMesh } from './generators/mesh';
 import { generateRadar } from './generators/radar';
 import { generateSigil } from './generators/sigil';
+import { generateGlyph } from './generators/glyph';
 import { generateSignal } from './generators/signal';
 import { generateTrail } from './generators/trail';
 import { generateTunnel } from './generators/tunnel';
@@ -141,6 +142,9 @@ export function buildGeometerSvg(doc: GeometerDocument): BuiltSvgResult {
       break;
     case 'sigil':
       layers = generateSigil(doc.params.sigil, ctx);
+      break;
+    case 'glyph':
+      layers = generateGlyph(doc.params.glyph, ctx);
       break;
   }
 

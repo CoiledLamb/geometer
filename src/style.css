@@ -602,6 +602,19 @@ input[type='range'] {
   cursor: pointer;
 }
 
+/* disable, don't hide: the control stays put and says why in its title */
+.toggle-row.is-disabled,
+.toggle-row.is-disabled:hover {
+  opacity: 0.42;
+  cursor: not-allowed;
+  border-color: var(--border-hard);
+  color: var(--ink-secondary);
+}
+
+.toggle-row.is-disabled input[type='checkbox'] {
+  cursor: not-allowed;
+}
+
 .swatch-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -784,7 +797,7 @@ input[type='range'] {
   }
 }
 
-@media (max-width: 1040px) {
+@media (max-width: 1100px) {
   .geo-tab > span:not(.geo-tab-num) {
     display: none;
   }

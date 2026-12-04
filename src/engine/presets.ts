@@ -4,6 +4,7 @@ import type {
   GeneratorId,
   GeometerDocument,
   GlobeParams,
+  GlyphParams,
   MeshParams,
   SigilParams,
   TrailParams,
@@ -118,6 +119,19 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       roundness: 0.65,
       gap: 0.08,
       accentTiles: true,
+    },
+    glyph: {
+      mode: 'sparkle',
+      style: 'solid',
+      points: 4,
+      inner: 0.3,
+      curve: 0.7,
+      twist: 0,
+      jitter: 0.4,
+      echoes: 5,
+      gridSize: 1,
+      mixModes: false,
+      accentCore: true,
     },
   };
 }
@@ -954,6 +968,28 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
       };
     },
   },
+  // GLYPH
+  ...(
+    [
+      ['glyph-twinkle', 'Y2K TWINKLE', 'Four-point concave sparkle', { mode: 'sparkle', style: 'solid', points: 4, inner: 0.25, curve: 0.8, twist: 0, gridSize: 1 }],
+      ['glyph-seal', 'STARBURST SEAL', 'Jagged 28-spike price burst', { mode: 'burst', style: 'solid', points: 28, inner: 0.78, curve: 0, jitter: 0.55, gridSize: 1 }],
+      ['glyph-echo-star', 'ECHO STAR', 'Nested 8-point outlines', { mode: 'star', style: 'echo', points: 8, inner: 0.42, curve: 0.2, echoes: 6, gridSize: 1 }],
+      ['glyph-asterisk', 'HEAVY ASTERISK', 'Six bars, rounded tips', { mode: 'asterisk', style: 'solid', points: 6, inner: 0.7, curve: 1, gridSize: 1 }],
+      ['glyph-bloom', 'PETAL BLOOM', 'Outlined eight-petal flower', { mode: 'flower', style: 'outline', points: 8, inner: 0.55, curve: 0.6, gridSize: 1 }],
+      ['glyph-atom', 'ATOM', 'Three orbits + nucleus', { mode: 'orbit', style: 'solid', points: 3, inner: 0.32, twist: 30, gridSize: 1 }],
+      ['glyph-icons', 'ICON SHEET', 'Mixed 4×4 glyph set', { mode: 'sparkle', style: 'solid', points: 6, inner: 0.4, curve: 0.5, jitter: 0.6, gridSize: 4, mixModes: true }],
+    ] as Array<[string, string, string, Partial<GlyphParams>]>
+  ).map(
+    ([id, name, sub, over]): GeometerPreset => ({
+      id,
+      generator: 'glyph',
+      name,
+      sub,
+      apply: (doc) => {
+        doc.params.glyph = { ...createDefaultDrafts().glyph, ...over };
+      },
+    })
+  ),
 ];
 
 /** A fresh random seed in geometer's GEO-xxxx shape (the same one SHUFFLE uses). */
@@ -1093,6 +1129,34 @@ export function shuffleActiveGenerator(doc: GeometerDocument, seed?: string): vo
       twist: rng.int(-150, 180),
       aspectRatio: Math.round(rng.range(0.65, 1.55) * 100) / 100,
       accentLead: true,
+    };
+  } else if (doc.activeGenerator === 'glyph') {
+    const g = doc.params.glyph;
+    const pts: Record<GlyphParams['mode'], [number, number]> = {
+      sparkle: [4, 8],
+      star: [5, 12],
+      burst: [14, 36],
+      asterisk: [3, 8],
+      flower: [5, 12],
+      pinwheel: [3, 8],
+      orbit: [2, 4],
+      cluster: [4, 6],
+    };
+    const [lo, hi] = pts[g.mode];
+    const styles: GlyphParams['style'][] = ['solid', 'solid', 'outline', 'echo'];
+    doc.params.glyph = {
+      ...g,
+      mode: g.mode,
+      style: rng.pick(styles),
+      points: g.mode === 'sparkle' && rng.next() < 0.55 ? 4 : rng.int(lo, hi),
+      inner: Math.round(rng.range(0.15, 0.8) * 100) / 100,
+      curve: Math.round(rng.range(0, 1) * 100) / 100,
+      twist: rng.pick([0, 0, 0, 15, 22.5, 45, rng.int(-60, 60)]),
+      jitter: Math.round(rng.range(0.1, 0.8) * 100) / 100,
+      echoes: rng.int(3, 7),
+      gridSize: g.gridSize,
+      mixModes: g.mixModes,
+      accentCore: true,
     };
   } else {
     const syms: SigilParams['symmetry'][] = ['quad', 'mirror-x', 'rotational', 'free'];
