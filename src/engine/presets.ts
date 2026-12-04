@@ -55,6 +55,8 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       twist: 0.45,
       fillMode: 'occluded',
       accentContour: true,
+      primitive: 'cube',
+      taper: 0,
     },
     signal: {
       mode: 'harmonics',
@@ -365,6 +367,8 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Hidden-line terrain mesh',
     apply: (doc) => {
       doc.params.mesh = {
+        ...doc.params.mesh,
+        taper: 0,
         surface: 'terrain',
         cols: 24,
         rows: 22,
@@ -385,6 +389,8 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Warped checker plane',
     apply: (doc) => {
       doc.params.mesh = {
+        ...doc.params.mesh,
+        taper: 0,
         surface: 'terrain',
         cols: 16,
         rows: 16,
@@ -406,6 +412,8 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.strokeWidth = 1.0;
       doc.params.mesh = {
+        ...doc.params.mesh,
+        taper: 0,
         surface: 'blob',
         cols: 44,
         rows: 32,
@@ -426,6 +434,8 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Subdivided polyhedron',
     apply: (doc) => {
       doc.params.mesh = {
+        ...doc.params.mesh,
+        taper: 0,
         surface: 'geodesic',
         cols: 20,
         rows: 16,
@@ -446,6 +456,8 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Twisted ruled ribbon',
     apply: (doc) => {
       doc.params.mesh = {
+        ...doc.params.mesh,
+        taper: 0,
         surface: 'ribbon',
         cols: 22,
         rows: 10,
@@ -466,6 +478,8 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Checker 3D torus',
     apply: (doc) => {
       doc.params.mesh = {
+        ...doc.params.mesh,
+        taper: 0,
         surface: 'torus',
         cols: 24,
         rows: 14,
@@ -480,6 +494,25 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     },
   },
 
+  ...(
+    [
+      ['mesh-cube', 'GRID CUBE', 'Gridded box, hidden lines', { primitive: 'cube', fillMode: 'occluded', cols: 20, rows: 20, pitch: 30, yaw: 38, amplitude: 0.55, twist: 0, taper: 0 }],
+      ['mesh-tower', 'TWISTED TOWER', 'Tall box, quarter twist', { primitive: 'cube', fillMode: 'wireframe', cols: 16, rows: 40, pitch: 18, yaw: 30, amplitude: 1.3, twist: 0.9, taper: 0.25 }],
+      ['mesh-pyramid', 'CHECKER PYRAMID', 'Square pyramid in checks', { primitive: 'pyramid', fillMode: 'checker', cols: 24, rows: 24, pitch: 24, yaw: 22, amplitude: 0.6, twist: 0, taper: 0 }],
+      ['mesh-stack', 'COLUMN', 'Banded cylinder', { primitive: 'cylinder', fillMode: 'occluded', cols: 28, rows: 32, pitch: 28, yaw: 0, amplitude: 0.9, twist: 0, taper: 0 }],
+      ['mesh-stairs', 'STAIRWELL', 'Six steps, occluded', { primitive: 'stairs', fillMode: 'occluded', cols: 12, rows: 24, pitch: 26, yaw: 34, amplitude: 0.7, twist: 0, taper: 0 }],
+    ] as Array<[string, string, string, Partial<MeshParams>]>
+  ).map(
+    ([id, name, sub, over]): GeometerPreset => ({
+      id,
+      generator: 'mesh',
+      name,
+      sub,
+      apply: (doc) => {
+        doc.params.mesh = { ...createDefaultDrafts().mesh, surface: 'primitive', accentContour: true, frequency: 1.8, ...over };
+      },
+    })
+  ),
   // SIGNAL
   {
     id: 'signal-scope',
@@ -1050,15 +1083,23 @@ export function shuffleActiveGenerator(doc: GeometerDocument, seed?: string): vo
     };
   } else if (doc.activeGenerator === 'mesh') {
     const fills: MeshParams['fillMode'][] = ['wireframe', 'occluded', 'checker'];
+    const isPrim = doc.params.mesh.surface === 'primitive';
     doc.params.mesh = {
       surface: doc.params.mesh.surface,
+      primitive: doc.params.mesh.primitive,
+      // primitives read best mostly straight: a third get a taper, a third a twist
+      taper: isPrim && rng.next() < 0.33 ? Math.round(rng.range(0.2, 0.9) * 100) / 100 : 0,
       cols: rng.int(14, 28),
       rows: rng.int(12, 24),
       pitch: rng.int(24, 62),
       yaw: rng.int(-65, 65),
       amplitude: Math.round(rng.range(0.42, 1.05) * 100) / 100,
       frequency: Math.round(rng.range(1.1, 3.2) * 100) / 100,
-      twist: Math.round(rng.range(-1.2, 1.2) * 100) / 100,
+      twist: isPrim
+        ? rng.next() < 0.33
+          ? Math.round(rng.range(-0.8, 0.8) * 100) / 100
+          : 0
+        : Math.round(rng.range(-1.2, 1.2) * 100) / 100,
       fillMode: rng.pick(fills),
       accentContour: true,
     };
