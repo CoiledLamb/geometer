@@ -839,33 +839,36 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
     filled[mid][mid] = true;
   }
 
+  // OUTLINE traces the union of the cells; touching cells would turn into a lattice, so they are inset to stand apart
+  const inset = params.treatment === 'outline' ? Math.max(sw * 1.5, boxSize * 0.011) * 1.6 : 0;
+  const cs = cellS - inset * 2;
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
       if (!filled[r][c]) continue;
-      const tx = x0 + c * (cellS + gapPx);
-      const ty = y0 + r * (cellS + gapPx);
+      const tx = x0 + c * (cellS + gapPx) + inset;
+      const ty = y0 + r * (cellS + gapPx) + inset;
       const isSpot = params.accentTiles && (r === mid || c === mid) && (r + c) % 3 === 0;
       const col = isSpot ? colors.spot : colors.ink;
       const shape = ringShape[Math.max(Math.abs(r - mid), Math.abs(c - mid))] ?? 'native';
-      const ccx = tx + cellS * 0.5;
-      const ccy = ty + cellS * 0.5;
-      const h = cellS * 0.5;
+      const ccx = tx + cs * 0.5;
+      const ccy = ty + cs * 0.5;
+      const h = cs * 0.5;
       let el: string;
       if (shape === 'dot') {
         el = `<circle cx="${f(ccx)}" cy="${f(ccy)}" r="${f(h)}" fill="${col}"/>`;
       } else if (shape === 'diamond') {
-        el = `<path d="M${f(ccx)} ${f(ty)}L${f(tx + cellS)} ${f(ccy)}L${f(ccx)} ${f(ty + cellS)}L${f(tx)} ${f(
+        el = `<path d="M${f(ccx)} ${f(ty)}L${f(tx + cs)} ${f(ccy)}L${f(ccx)} ${f(ty + cs)}L${f(tx)} ${f(
           ccy
         )}Z" fill="${col}"/>`;
       } else if (shape === 'plus') {
-        const t = cellS * 0.34;
-        el = `<path d="M${f(ccx - t * 0.5)} ${f(ty)}H${f(ccx + t * 0.5)}V${f(ccy - t * 0.5)}H${f(tx + cellS)}V${f(
+        const t = cs * 0.34;
+        el = `<path d="M${f(ccx - t * 0.5)} ${f(ty)}H${f(ccx + t * 0.5)}V${f(ccy - t * 0.5)}H${f(tx + cs)}V${f(
           ccy + t * 0.5
-        )}H${f(ccx + t * 0.5)}V${f(ty + cellS)}H${f(ccx - t * 0.5)}V${f(ccy + t * 0.5)}H${f(tx)}V${f(
+        )}H${f(ccx + t * 0.5)}V${f(ty + cs)}H${f(ccx - t * 0.5)}V${f(ccy + t * 0.5)}H${f(tx)}V${f(
           ccy - t * 0.5
         )}H${f(ccx - t * 0.5)}Z" fill="${col}"/>`;
       } else {
-        el = `<rect x="${f(tx)}" y="${f(ty)}" width="${f(cellS)}" height="${f(cellS)}" rx="${f(
+        el = `<rect x="${f(tx)}" y="${f(ty)}" width="${f(cs)}" height="${f(cs)}" rx="${f(
           rxCell
         )}" ry="${f(rxCell)}" fill="${col}"/>`;
       }
