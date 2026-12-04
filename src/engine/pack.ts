@@ -1,5 +1,6 @@
 import { buildZipBytes, type ZipEntry } from 'brutalbench/zip';
 import { GENERATOR_LIST, type GeometerDocument } from '../types';
+import { embedFontsInSvg } from './exportSvg';
 import { buildGeometerSvg, renderSvgToPngBlob } from './renderer';
 
 export const GEOMETER_URL = 'https://coiledlamb.github.io/geometer/';
@@ -187,14 +188,16 @@ export async function buildGeometerPack(docs: GeometerDocument[], opts: PackOpti
     const doc = docs[i];
     const stem = plateStem(doc, used);
     const built = buildGeometerSvg(doc);
-    const svg = stampCc0(built.svg, `${stem} — GEOMETER`);
+    // same as single exports: inline the fonts so labels survive other apps and the PNG raster
+    const withFonts = await embedFontsInSvg(built.svg);
+    const svg = stampCc0(withFonts, `${stem} — GEOMETER`);
     stems.push(stem);
-    svgs.push(built.svg);
+    svgs.push(withFonts);
     sizes.push([built.width, built.height]);
 
     entries.push({ name: `svg/${stem}.svg`, data: svg });
     if (includePng) {
-      const png = await renderSvgToPngBlob(built.svg, built.width, built.height, opts.pngScale);
+      const png = await renderSvgToPngBlob(withFonts, built.width, built.height, opts.pngScale);
       entries.push({ name: `png/${stem}.png`, data: new Uint8Array(await png.arrayBuffer()) });
     }
     entries.push({ name: `recipes/${stem}.json`, data: `${JSON.stringify(doc, null, 2)}\n` });

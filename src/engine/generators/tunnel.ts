@@ -1,4 +1,4 @@
-import { PRNG } from 'mimeographist/core';
+import { PRNG } from 'brutalbench/prng';
 import type { GeneratedLayers, TunnelParams } from '../../types';
 import { clamp, DEG, f, GeneratorContext, lerp, polylineToD, quadToD, rotateXYZ, Vec2 } from '../math';
 

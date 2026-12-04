@@ -1,4 +1,4 @@
-import { PRNG } from 'mimeographist/core';
+import { PRNG } from 'brutalbench/prng';
 import type { GeneratedLayers, VortexParams } from '../../types';
 import { circleArcD, DEG, f, GeneratorContext, lerp, polylineToD, Vec2 } from '../math';
 

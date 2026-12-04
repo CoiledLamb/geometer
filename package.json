@@ -14,8 +14,7 @@
     "preview": "vite preview --port 4177"
   },
   "dependencies": {
-    "brutalbench": "file:../brutalbench",
-    "mimeographist": "file:../mimeographist"
+    "brutalbench": "file:../brutalbench"
   },
   "devDependencies": {
     "typescript": "^5.7.3",
