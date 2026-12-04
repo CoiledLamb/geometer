@@ -31,22 +31,11 @@ jobs:
           repository: CoiledLamb/brutalbench
           ref: main
           path: brutalbench
-      # also depends on "file:../mimeographist", whose own sources import
-      # brutalbench, so it needs its own install beside the studio too.
-      - uses: actions/checkout@v4
-        with:
-          repository: CoiledLamb/mimeographist
-          ref: main
-          path: mimeographist
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            geometer/package-lock.json
-            mimeographist/package-lock.json
-      - run: npm ci
-        working-directory: mimeographist
+          cache-dependency-path: geometer/package-lock.json
       - run: npm ci
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3

@@ -1,4 +1,4 @@
-import { Noise2D, PRNG } from 'mimeographist/core';
+import { Noise2D, PRNG } from 'brutalbench/prng';
 import type { GeneratedLayers, MeshParams } from '../../types';
 import { DEG, f, GeneratorContext, lerp, polylineToD, quadToD, rotateXYZ, Vec2, Vec3 } from '../math';
 import { buildPrimitive } from './primitives';
