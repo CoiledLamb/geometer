@@ -32,9 +32,11 @@ export interface GlobeParams {
 }
 
 export interface TunnelParams {
-  style: 'corridor' | 'funnel' | 'horizon';
+  style: 'corridor' | 'funnel' | 'horizon' | 'wormhole';
+  section: 'rect' | 'arch' | 'octagon' | 'circle' | 'diamond';
   vanishX: number;
   vanishY: number;
+  bend: number;
   rings: number;
   ribs: number;
   depthCurve: number;
@@ -60,7 +62,7 @@ export interface MeshParams {
 }
 
 export interface SignalParams {
-  mode: 'harmonics' | 'lissajous' | 'spectrum' | 'wavefield';
+  mode: 'harmonics' | 'lissajous' | 'spectrum' | 'wavefield' | 'flowfield' | 'logic-bus';
   traces: number;
   freqA: number;
   freqB: number;
@@ -73,9 +75,11 @@ export interface SignalParams {
 }
 
 export interface RadarParams {
-  mode: 'polar' | 'reticle' | 'interference';
+  mode: 'polar' | 'astrolabe' | 'fresnel' | 'reticle';
   rings: number;
   spokes: number;
+  poles: number;
+  harmonics: number;
   offset: number;
   sweepAngle: number;
   sweepSpan: number;
@@ -225,10 +229,10 @@ export interface GeneratorMeta {
 
 export const GENERATOR_LIST: GeneratorMeta[] = [
   { id: 'globe', code: '01', label: 'GLOBE', summary: 'Wireframe globes, projections & orbital reticles' },
-  { id: 'tunnel', code: '02', label: 'TUNNEL', summary: '1-pt perspective chambers & 3D gravity wells' },
+  { id: 'tunnel', code: '02', label: 'TUNNEL', summary: 'Curved vaults, wormholes, monolith planes & gravity wells' },
   { id: 'mesh', code: '03', label: 'MESH', summary: 'Terrain grids, organic blobs, geodesics & toroids' },
-  { id: 'signal', code: '04', label: 'SIGNAL', summary: 'Harmonic oscilloscopes, spectra & wavefields' },
-  { id: 'radar', code: '05', label: 'RADAR', summary: 'Polar coordinate charts, reticles & moiré rings' },
+  { id: 'signal', code: '04', label: 'SIGNAL', summary: 'Oscilloscopes, vector flowfields, logic analyzers & spectra' },
+  { id: 'radar', code: '05', label: 'RADAR', summary: 'Harmonic dials, astrolabes, Fresnel zone plates & reticles' },
   { id: 'vortex', code: '06', label: 'VORTEX', summary: 'Op-art spirals, rosettes, knots & emblems' },
   { id: 'trail', code: '07', label: 'TRAIL', summary: 'Stacked slice extrusions & spine-blend ribbons' },
   { id: 'sigil', code: '08', label: 'SIGIL', summary: 'Swiss/Bauhaus modular marks & cellular pixel badges' },

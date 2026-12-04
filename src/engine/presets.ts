@@ -7,6 +7,7 @@ import type {
   MeshParams,
   SigilParams,
   TrailParams,
+  TunnelParams,
 } from '../types';
 
 export function createDefaultDrafts(): GeneratorDraftMap {
@@ -28,8 +29,10 @@ export function createDefaultDrafts(): GeneratorDraftMap {
     },
     tunnel: {
       style: 'funnel',
+      section: 'arch',
       vanishX: 0,
       vanishY: 0.08,
+      bend: 0.22,
       rings: 18,
       ribs: 20,
       depthCurve: 1.55,
@@ -68,6 +71,8 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       mode: 'polar',
       rings: 7,
       spokes: 12,
+      poles: 2,
+      harmonics: 4,
       offset: 0.24,
       sweepAngle: 42,
       sweepSpan: 68,
@@ -249,8 +254,10 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.tunnel = {
         style: 'funnel',
+        section: 'circle',
         vanishX: 0,
         vanishY: 0.08,
+        bend: 0,
         rings: 18,
         ribs: 20,
         depthCurve: 1.55,
@@ -264,18 +271,20 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     },
   },
   {
-    id: 'tunnel-corridor',
+    id: 'tunnel-vault',
     generator: 'tunnel',
-    name: 'CHAMBER 01',
-    sub: '1-pt checker corridor',
+    name: 'CONCRETE VAULT',
+    sub: 'Curved arch bunker shaft',
     apply: (doc) => {
       doc.params.tunnel = {
         style: 'corridor',
-        vanishX: 0.12,
-        vanishY: -0.06,
-        rings: 12,
+        section: 'arch',
+        vanishX: 0.14,
+        vanishY: -0.04,
+        bend: 0.32,
+        rings: 14,
         ribs: 16,
-        depthCurve: 1.45,
+        depthCurve: 1.48,
         mouthScale: 0.96,
         aperture: 0.14,
         twist: 0,
@@ -286,44 +295,48 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     },
   },
   {
-    id: 'tunnel-horizon',
+    id: 'tunnel-wormhole',
     generator: 'tunnel',
-    name: 'TWIN HORIZON',
-    sub: 'Eclipse beacon planes',
+    name: 'OPTICAL WORMHOLE',
+    sub: 'S-bend octagonal throat',
     apply: (doc) => {
       doc.params.tunnel = {
-        style: 'horizon',
-        vanishX: 0,
-        vanishY: 0,
-        rings: 14,
-        ribs: 16,
-        depthCurve: 1.8,
+        style: 'wormhole',
+        section: 'octagon',
+        vanishX: -0.06,
+        vanishY: 0.04,
+        bend: 0.46,
+        rings: 20,
+        ribs: 20,
+        depthCurve: 1.35,
         mouthScale: 1.0,
-        aperture: 0.12,
-        twist: 0,
-        checkerFill: false,
+        aperture: 0.1,
+        twist: 30,
+        checkerFill: true,
         solidCore: true,
         accentCore: true,
       };
     },
   },
   {
-    id: 'tunnel-vortex',
+    id: 'tunnel-monolith',
     generator: 'tunnel',
-    name: 'CHECKER FUNNEL',
-    sub: 'Op-art 3D throat',
+    name: 'MONOLITH PLANE',
+    sub: 'Receding perspective slabs',
     apply: (doc) => {
       doc.params.tunnel = {
-        style: 'funnel',
-        vanishX: -0.1,
-        vanishY: 0.16,
-        rings: 16,
-        ribs: 24,
-        depthCurve: 1.4,
-        mouthScale: 1.04,
-        aperture: 0.12,
-        twist: 36,
-        checkerFill: true,
+        style: 'horizon',
+        section: 'rect',
+        vanishX: 0,
+        vanishY: -0.04,
+        bend: 0.2,
+        rings: 14,
+        ribs: 16,
+        depthCurve: 1.75,
+        mouthScale: 1.0,
+        aperture: 0.14,
+        twist: 0,
+        checkerFill: false,
         solidCore: true,
         accentCore: true,
       };
@@ -534,23 +547,128 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
       };
     },
   },
+  {
+    id: 'signal-flowfield',
+    generator: 'signal',
+    name: 'DIPOLE STREAM',
+    sub: 'Magnetic curl vector field',
+    apply: (doc) => {
+      doc.params.signal = {
+        mode: 'flowfield',
+        traces: 12,
+        freqA: 4,
+        freqB: 2,
+        damping: 0.65,
+        phase: 32,
+        modulation: 0.42,
+        filledTrace: true,
+        graticule: true,
+        accentPeak: true,
+      };
+    },
+  },
+  {
+    id: 'signal-logicbus',
+    generator: 'signal',
+    name: 'LOGIC TIMING',
+    sub: 'Swiss digital bus analyzer',
+    apply: (doc) => {
+      doc.params.signal = {
+        mode: 'logic-bus',
+        traces: 8,
+        freqA: 6,
+        freqB: 4,
+        damping: 0,
+        phase: 150,
+        modulation: 0.4,
+        filledTrace: true,
+        graticule: true,
+        accentPeak: true,
+      };
+    },
+  },
 
   // RADAR
   {
     id: 'radar-polar',
     generator: 'radar',
-    name: 'AZIMUTH PLOT',
-    sub: 'Polar grid + sweep wedge',
+    name: 'HARMONIC DIAL',
+    sub: 'Polar curve + perimeter bars',
     apply: (doc) => {
       doc.params.radar = {
         mode: 'polar',
         rings: 7,
         spokes: 12,
+        poles: 2,
+        harmonics: 4,
         offset: 0.24,
         sweepAngle: 42,
         sweepSpan: 68,
+        dataPoints: 10,
+        ticks: true,
+        accentSweep: true,
+      };
+    },
+  },
+  {
+    id: 'radar-astrolabe',
+    generator: 'radar',
+    name: 'ASTROLABE RETE',
+    sub: 'Stereographic celestial dial',
+    apply: (doc) => {
+      doc.params.radar = {
+        mode: 'astrolabe',
+        rings: 9,
+        spokes: 12,
+        poles: 2,
+        harmonics: 4,
+        offset: 0.28,
+        sweepAngle: 32,
+        sweepSpan: 60,
         dataPoints: 9,
         ticks: true,
+        accentSweep: true,
+      };
+    },
+  },
+  {
+    id: 'radar-fresnel',
+    generator: 'radar',
+    name: 'FRESNEL ZONE',
+    sub: 'Optical zone plate rings',
+    apply: (doc) => {
+      doc.params.radar = {
+        mode: 'fresnel',
+        rings: 18,
+        spokes: 8,
+        poles: 1,
+        harmonics: 4,
+        offset: 0.22,
+        sweepAngle: 15,
+        sweepSpan: 60,
+        dataPoints: 8,
+        ticks: false,
+        accentSweep: true,
+      };
+    },
+  },
+  {
+    id: 'radar-moire',
+    generator: 'radar',
+    name: '3-POLE MOIRÉ',
+    sub: 'Tri-center optical beating',
+    apply: (doc) => {
+      doc.params.radar = {
+        mode: 'fresnel',
+        rings: 16,
+        spokes: 12,
+        poles: 3,
+        harmonics: 4,
+        offset: 0.24,
+        sweepAngle: 28,
+        sweepSpan: 60,
+        dataPoints: 8,
+        ticks: false,
         accentSweep: true,
       };
     },
@@ -565,48 +683,12 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         mode: 'reticle',
         rings: 6,
         spokes: 16,
+        poles: 2,
+        harmonics: 4,
         offset: 0.32,
         sweepAngle: 315,
         sweepSpan: 45,
         dataPoints: 8,
-        ticks: true,
-        accentSweep: true,
-      };
-    },
-  },
-  {
-    id: 'radar-moire',
-    generator: 'radar',
-    name: 'DUAL MOIRÉ',
-    sub: 'Interfering ring arrays',
-    apply: (doc) => {
-      doc.params.radar = {
-        mode: 'interference',
-        rings: 18,
-        spokes: 12,
-        offset: 0.22,
-        sweepAngle: 22,
-        sweepSpan: 60,
-        dataPoints: 8,
-        ticks: false,
-        accentSweep: true,
-      };
-    },
-  },
-  {
-    id: 'radar-dense',
-    generator: 'radar',
-    name: 'TELEMETRY DIAL',
-    sub: 'High-density polar chart',
-    apply: (doc) => {
-      doc.params.radar = {
-        mode: 'polar',
-        rings: 11,
-        spokes: 24,
-        offset: 0.16,
-        sweepAngle: 205,
-        sweepSpan: 115,
-        dataPoints: 14,
         ticks: true,
         accentSweep: true,
       };
@@ -899,16 +981,24 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
     };
   } else if (doc.activeGenerator === 'tunnel') {
     const style = doc.params.tunnel.style;
+    const sections: TunnelParams['section'][] = ['rect', 'arch', 'octagon', 'circle', 'diamond'];
     doc.params.tunnel = {
       style,
+      section: rng.pick(sections),
       vanishX: Math.round(rng.range(-0.24, 0.24) * 100) / 100,
       vanishY: Math.round(rng.range(-0.2, 0.2) * 100) / 100,
+      bend:
+        style === 'wormhole'
+          ? Math.round(rng.range(-0.85, 0.85) * 100) / 100
+          : style === 'corridor'
+          ? Math.round(rng.range(-0.55, 0.55) * 100) / 100
+          : Math.round(rng.range(-0.35, 0.35) * 100) / 100,
       rings: rng.int(10, 24),
       ribs: rng.int(12, 24),
       depthCurve: Math.round(rng.range(1.1, 2.2) * 100) / 100,
       mouthScale: Math.round(rng.range(0.88, 1.12) * 100) / 100,
       aperture: Math.round(rng.range(0.06, 0.22) * 100) / 100,
-      twist: style === 'horizon' ? 0 : rng.int(-45, 45),
+      twist: style === 'horizon' ? 0 : rng.int(-55, 55),
       checkerFill: rng.next() < 0.45,
       solidCore: rng.next() < 0.65,
       accentCore: true,
@@ -931,13 +1021,20 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
     const mode = doc.params.signal.mode;
     doc.params.signal = {
       mode,
-      traces: mode === 'wavefield' ? rng.int(10, 18) : rng.int(4, 11),
-      freqA: rng.int(2, 7),
-      freqB: rng.int(3, 9),
-      damping: mode === 'lissajous' ? 0 : Math.round(rng.range(0.4, 1.9) * 100) / 100,
+      traces:
+        mode === 'wavefield'
+          ? rng.int(10, 18)
+          : mode === 'flowfield'
+          ? rng.int(9, 16)
+          : mode === 'logic-bus'
+          ? rng.int(6, 12)
+          : rng.int(4, 11),
+      freqA: mode === 'flowfield' ? rng.int(2, 6) : mode === 'logic-bus' ? rng.int(4, 9) : rng.int(2, 7),
+      freqB: mode === 'flowfield' ? rng.int(1, 5) : rng.int(3, 9),
+      damping: mode === 'lissajous' || mode === 'logic-bus' ? 0 : Math.round(rng.range(0.4, 1.9) * 100) / 100,
       phase: rng.int(0, 340),
       modulation: Math.round(rng.range(0.2, 0.8) * 100) / 100,
-      filledTrace: rng.next() < 0.55,
+      filledTrace: mode === 'flowfield' || mode === 'logic-bus' ? rng.next() < 0.72 : rng.next() < 0.55,
       graticule: mode !== 'wavefield' || rng.next() < 0.35,
       accentPeak: true,
     };
@@ -945,13 +1042,15 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
     const mode = doc.params.radar.mode;
     doc.params.radar = {
       mode,
-      rings: mode === 'interference' ? rng.int(12, 22) : rng.int(5, 11),
+      rings: mode === 'fresnel' ? rng.int(12, 22) : rng.int(6, 11),
       spokes: rng.pick([8, 12, 16, 24]),
+      poles: rng.int(1, 4),
+      harmonics: rng.int(2, 7),
       offset: Math.round(rng.range(0.14, 0.36) * 100) / 100,
       sweepAngle: rng.int(0, 355),
       sweepSpan: rng.int(35, 135),
       dataPoints: rng.int(6, 14),
-      ticks: mode !== 'interference' || rng.next() < 0.4,
+      ticks: mode !== 'fresnel' || rng.next() < 0.4,
       accentSweep: true,
     };
   } else if (doc.activeGenerator === 'vortex') {

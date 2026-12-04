@@ -261,6 +261,17 @@ export class GeometerApp {
       if (!parsed || parsed.version !== 1 || !parsed.params) return null;
       const base = createDefaultDocument();
       const drafts = createDefaultDrafts();
+      const rawRadar = (parsed.params.radar ?? {}) as Omit<Partial<typeof drafts.radar>, 'mode'> & {
+        mode?: string;
+      };
+      const normalizedRadar: typeof drafts.radar = {
+        ...drafts.radar,
+        ...rawRadar,
+        mode:
+          rawRadar.mode === 'interference'
+            ? 'fresnel'
+            : ((rawRadar.mode as typeof drafts.radar.mode | undefined) ?? drafts.radar.mode),
+      };
       return {
         ...base,
         ...parsed,
@@ -269,7 +280,7 @@ export class GeometerApp {
           tunnel: { ...drafts.tunnel, ...(parsed.params.tunnel ?? {}) },
           mesh: { ...drafts.mesh, ...(parsed.params.mesh ?? {}) },
           signal: { ...drafts.signal, ...(parsed.params.signal ?? {}) },
-          radar: { ...drafts.radar, ...(parsed.params.radar ?? {}) },
+          radar: normalizedRadar,
           vortex: { ...drafts.vortex, ...(parsed.params.vortex ?? {}) },
           trail: { ...drafts.trail, ...(parsed.params.trail ?? {}) },
           sigil: { ...drafts.sigil, ...(parsed.params.sigil ?? {}) },
@@ -869,9 +880,19 @@ export class GeometerApp {
   private getActiveModeBadge(): string {
     const id = this.doc.activeGenerator;
     if (id === 'globe') return this.doc.params.globe.projection.toUpperCase();
-    if (id === 'tunnel') return this.doc.params.tunnel.style.toUpperCase();
+    if (id === 'tunnel') {
+      const s = this.doc.params.tunnel.style;
+      if (s === 'corridor') return 'VAULT';
+      if (s === 'horizon') return 'MONOLITHS';
+      return s.toUpperCase();
+    }
     if (id === 'mesh') return this.doc.params.mesh.surface.toUpperCase();
-    if (id === 'signal') return this.doc.params.signal.mode.toUpperCase();
+    if (id === 'signal') {
+      const m = this.doc.params.signal.mode;
+      if (m === 'flowfield') return 'FLOW FIELD';
+      if (m === 'logic-bus') return 'LOGIC BUS';
+      return m.toUpperCase();
+    }
     if (id === 'radar') return this.doc.params.radar.mode.toUpperCase();
     if (id === 'vortex') return this.doc.params.vortex.mode.replace('-', ' ').toUpperCase();
     if (id === 'trail') return this.doc.params.trail.spine.toUpperCase();
@@ -942,23 +963,40 @@ export class GeometerApp {
 
     if (id === 'tunnel') {
       const p = this.doc.params.tunnel;
+      const hasSection = p.style === 'corridor' || p.style === 'wormhole';
+      const isHorizon = p.style === 'horizon';
       return `
-        <div class="seg-grid">
+        <div class="seg-grid c2">
           <button type="button" class="seg-opt ${p.style === 'funnel' ? 'active' : ''}" data-tun-style="funnel">GRAVITY WELL</button>
-          <button type="button" class="seg-opt ${p.style === 'corridor' ? 'active' : ''}" data-tun-style="corridor">CORRIDOR</button>
-          <button type="button" class="seg-opt ${p.style === 'horizon' ? 'active' : ''}" data-tun-style="horizon">HORIZON</button>
+          <button type="button" class="seg-opt ${p.style === 'corridor' ? 'active' : ''}" data-tun-style="corridor">VAULT</button>
+          <button type="button" class="seg-opt ${p.style === 'wormhole' ? 'active' : ''}" data-tun-style="wormhole">WORMHOLE</button>
+          <button type="button" class="seg-opt ${isHorizon ? 'active' : ''}" data-tun-style="horizon">MONOLITHS</button>
         </div>
-        ${renderSliderHtml({ id: 't-rings', label: 'DEPTH RINGS', value: p.rings, min: 5, max: 32, hardMin: 3, hardMax: 64, step: 1 })}
-        ${renderSliderHtml({ id: 't-ribs', label: 'RADIAL RIBS', value: p.ribs, min: 4, max: 32, hardMin: 4, hardMax: 64, step: 2 })}
+        ${
+          hasSection
+            ? `
+            <div class="param-top"><span>CROSS-SECTION</span></div>
+            <div class="seg-grid c5">
+              <button type="button" class="seg-opt ${p.section === 'rect' ? 'active' : ''}" data-tun-sec="rect">RECT</button>
+              <button type="button" class="seg-opt ${p.section === 'arch' ? 'active' : ''}" data-tun-sec="arch">ARCH</button>
+              <button type="button" class="seg-opt ${p.section === 'octagon' ? 'active' : ''}" data-tun-sec="octagon">OCT</button>
+              <button type="button" class="seg-opt ${p.section === 'circle' ? 'active' : ''}" data-tun-sec="circle">CIRC</button>
+              <button type="button" class="seg-opt ${p.section === 'diamond' ? 'active' : ''}" data-tun-sec="diamond">DIAM</button>
+            </div>`
+            : ''
+        }
+        ${renderSliderHtml({ id: 't-rings', label: isHorizon ? 'GRID ROWS / SLABS' : 'DEPTH RINGS', value: p.rings, min: 5, max: 32, hardMin: 3, hardMax: 64, step: 1 })}
+        ${renderSliderHtml({ id: 't-ribs', label: isHorizon ? 'GRID COLUMNS' : 'RADIAL RIBS', value: p.ribs, min: 4, max: 32, hardMin: 4, hardMax: 64, step: 2 })}
+        ${renderSliderHtml({ id: 't-bend', label: isHorizon ? 'LANE SPREAD' : 'SPINE BEND', value: p.bend, min: -1.0, max: 1.0, hardMin: -1.6, hardMax: 1.6, step: 0.04, decimals: 2 })}
         ${renderSliderHtml({ id: 't-curve', label: 'DEPTH CURVATURE', value: p.depthCurve, min: 0.4, max: 3.0, hardMin: 0.25, hardMax: 5.0, step: 0.05, decimals: 2 })}
-        ${renderSliderHtml({ id: 't-aperture', label: 'THROAT APERTURE', value: p.aperture, min: 0.04, max: 0.42, hardMin: 0.02, hardMax: 0.6, step: 0.01, decimals: 2 })}
+        ${renderSliderHtml({ id: 't-aperture', label: isHorizon ? 'MONOLITH WIDTH' : 'THROAT APERTURE', value: p.aperture, min: 0.04, max: 0.42, hardMin: 0.02, hardMax: 0.6, step: 0.01, decimals: 2 })}
         ${renderSliderHtml({ id: 't-vx', label: 'VANISHING X', value: p.vanishX, min: -0.38, max: 0.38, hardMin: -0.6, hardMax: 0.6, step: 0.01, decimals: 2 })}
         ${renderSliderHtml({ id: 't-vy', label: 'VANISHING Y', value: p.vanishY, min: -0.38, max: 0.38, hardMin: -0.6, hardMax: 0.6, step: 0.01, decimals: 2 })}
-        ${renderSliderHtml({ id: 't-twist', label: 'AXIAL TWIST', value: p.twist, min: -90, max: 90, hardMin: -270, hardMax: 270, step: 1, unit: '°' })}
+        ${!isHorizon ? renderSliderHtml({ id: 't-twist', label: 'AXIAL TWIST', value: p.twist, min: -90, max: 90, hardMin: -270, hardMax: 270, step: 1, unit: '°' }) : ''}
         ${renderSliderHtml({ id: 't-mouth', label: 'FRAME SPREAD', value: p.mouthScale, min: 0.6, max: 1.35, hardMin: 0.4, hardMax: 1.8, step: 0.02, decimals: 2 })}
         ${renderToggleHtml('t-checker', 'CHECKERBOARD CELLS', p.checkerFill)}
-        ${renderToggleHtml('t-solidcore', 'BLACKOUT CORE', p.solidCore)}
-        ${renderToggleHtml('t-accent', 'SPOT CORE / HORIZON', p.accentCore)}
+        ${renderToggleHtml('t-solidcore', isHorizon ? 'ECLIPSE BEACON' : 'BLACKOUT CORE', p.solidCore)}
+        ${renderToggleHtml('t-accent', isHorizon ? 'SPOT HORIZON & SLAB' : 'SPOT CORE / HORIZON', p.accentCore)}
         ${this.renderPresetStrip('tunnel')}
       `;
     }
@@ -996,42 +1034,86 @@ export class GeometerApp {
 
     if (id === 'signal') {
       const p = this.doc.params.signal;
+      const isFlow = p.mode === 'flowfield';
+      const isLogic = p.mode === 'logic-bus';
+      const tracesLabel = isLogic
+        ? 'CHANNEL COUNT'
+        : isFlow
+        ? 'STREAM DENSITY'
+        : p.mode === 'wavefield'
+        ? 'SCANLINE DENSITY'
+        : 'TRACE COUNT';
+      const freqALabel = isFlow
+        ? 'DIPOLE POLES'
+        : isLogic
+        ? 'CLOCK CYCLES'
+        : p.mode === 'spectrum'
+        ? 'BAND RESOLUTION'
+        : 'PRIMARY FREQ A';
+      const freqBLabel = isFlow ? 'CURL SCALE' : isLogic ? 'BIT FLIP RATE' : 'HARMONIC FREQ B';
+      const phaseLabel = isLogic ? 'TRIGGER STROBE' : isFlow ? 'DIPOLE AXIS' : 'PHASE SHIFT';
+      const modLabel = isFlow ? 'CURL TURBULENCE' : isLogic ? 'PULSE DENSITY' : 'MODULATION';
+      const fillLabel = isLogic
+        ? 'HIGH-STATE FILL'
+        : isFlow
+        ? 'DIRECTION ARROWS'
+        : 'SOLID SILHOUETTE';
       return `
-        <div class="seg-grid c2">
+        <div class="seg-grid">
           <button type="button" class="seg-opt ${p.mode === 'harmonics' ? 'active' : ''}" data-sig-mode="harmonics">HARMONICS</button>
           <button type="button" class="seg-opt ${p.mode === 'lissajous' ? 'active' : ''}" data-sig-mode="lissajous">LISSAJOUS</button>
           <button type="button" class="seg-opt ${p.mode === 'spectrum' ? 'active' : ''}" data-sig-mode="spectrum">SPECTRUM</button>
           <button type="button" class="seg-opt ${p.mode === 'wavefield' ? 'active' : ''}" data-sig-mode="wavefield">WAVEFIELD</button>
+          <button type="button" class="seg-opt ${isFlow ? 'active' : ''}" data-sig-mode="flowfield">FLOW FIELD</button>
+          <button type="button" class="seg-opt ${isLogic ? 'active' : ''}" data-sig-mode="logic-bus">LOGIC BUS</button>
         </div>
-        ${p.mode !== 'spectrum' ? renderSliderHtml({ id: 's-traces', label: p.mode === 'wavefield' ? 'SCANLINE DENSITY' : 'TRACE COUNT', value: p.traces, min: 1, max: 22, hardMin: 1, hardMax: 60, step: 1 }) : ''}
-        ${renderSliderHtml({ id: 's-fa', label: p.mode === 'spectrum' ? 'BAND RESOLUTION' : 'PRIMARY FREQ A', value: p.freqA, min: 1, max: 12, hardMin: 1, hardMax: 32, step: 1 })}
-        ${renderSliderHtml({ id: 's-fb', label: 'HARMONIC FREQ B', value: p.freqB, min: 1, max: 12, hardMin: 1, hardMax: 32, step: 1 })}
-        ${renderSliderHtml({ id: 's-damp', label: p.mode === 'wavefield' ? 'EDGE FALLOFF' : 'DAMPING DECAY', value: p.damping, min: 0, max: 3.0, hardMin: 0, hardMax: 6.0, step: 0.05, decimals: 2 })}
-        ${renderSliderHtml({ id: 's-phase', label: 'PHASE SHIFT', value: p.phase, min: 0, max: 360, hardMin: -360, hardMax: 720, step: 1, unit: '°' })}
-        ${renderSliderHtml({ id: 's-mod', label: 'MODULATION', value: p.modulation, min: 0, max: 1.0, hardMin: 0, hardMax: 2.0, step: 0.02, decimals: 2 })}
-        ${renderToggleHtml('s-filled', 'SOLID SILHOUETTE', p.filledTrace)}
+        ${p.mode !== 'spectrum' ? renderSliderHtml({ id: 's-traces', label: tracesLabel, value: p.traces, min: 1, max: 22, hardMin: 1, hardMax: 60, step: 1 }) : ''}
+        ${renderSliderHtml({ id: 's-fa', label: freqALabel, value: p.freqA, min: 1, max: 12, hardMin: 1, hardMax: 32, step: 1 })}
+        ${renderSliderHtml({ id: 's-fb', label: freqBLabel, value: p.freqB, min: 1, max: 12, hardMin: 1, hardMax: 32, step: 1 })}
+        ${!isLogic ? renderSliderHtml({ id: 's-damp', label: isFlow ? 'STREAM LENGTH' : p.mode === 'wavefield' ? 'EDGE FALLOFF' : 'DAMPING DECAY', value: p.damping, min: 0, max: 3.0, hardMin: 0, hardMax: 6.0, step: 0.05, decimals: 2 }) : ''}
+        ${renderSliderHtml({ id: 's-phase', label: phaseLabel, value: p.phase, min: 0, max: 360, hardMin: -360, hardMax: 720, step: 1, unit: '°' })}
+        ${renderSliderHtml({ id: 's-mod', label: modLabel, value: p.modulation, min: 0, max: 1.0, hardMin: 0, hardMax: 2.0, step: 0.02, decimals: 2 })}
+        ${renderToggleHtml('s-filled', fillLabel, p.filledTrace)}
         ${renderToggleHtml('s-grat', 'TECHNICAL GRATICULE', p.graticule)}
-        ${renderToggleHtml('s-accent', 'SPOT ENVELOPE / PEAK', p.accentPeak)}
+        ${renderToggleHtml('s-accent', isLogic ? 'SPOT TRIGGER & BUS' : isFlow ? 'SPOT POLES & FLOW' : 'SPOT ENVELOPE / PEAK', p.accentPeak)}
         ${this.renderPresetStrip('signal')}
       `;
     }
 
     if (id === 'radar') {
       const p = this.doc.params.radar;
+      const isPolar = p.mode === 'polar';
+      const isAstro = p.mode === 'astrolabe';
+      const isFresnel = p.mode === 'fresnel';
+      const showOffset = p.mode === 'reticle' || isAstro || (isFresnel && p.poles > 1);
+      const showSpokes = !isFresnel || p.poles === 1;
+      const offsetLabel = isAstro
+        ? 'ZENITH LATITUDE'
+        : isFresnel
+        ? 'POLE SEPARATION'
+        : 'TARGET OFFSET';
+      const angleLabel = isAstro
+        ? 'ALIDADE ANGLE'
+        : isFresnel
+        ? 'AXIS ROTATION'
+        : 'SWEEP ANGLE';
       return `
-        <div class="seg-grid">
-          <button type="button" class="seg-opt ${p.mode === 'polar' ? 'active' : ''}" data-rad-mode="polar">POLAR</button>
+        <div class="seg-grid c2">
+          <button type="button" class="seg-opt ${isPolar ? 'active' : ''}" data-rad-mode="polar">POLAR</button>
+          <button type="button" class="seg-opt ${isAstro ? 'active' : ''}" data-rad-mode="astrolabe">ASTROLABE</button>
+          <button type="button" class="seg-opt ${isFresnel ? 'active' : ''}" data-rad-mode="fresnel">FRESNEL</button>
           <button type="button" class="seg-opt ${p.mode === 'reticle' ? 'active' : ''}" data-rad-mode="reticle">RETICLE</button>
-          <button type="button" class="seg-opt ${p.mode === 'interference' ? 'active' : ''}" data-rad-mode="interference">MOIRÉ</button>
         </div>
-        ${renderSliderHtml({ id: 'r-rings', label: 'CONCENTRIC RINGS', value: p.rings, min: 3, max: 28, hardMin: 2, hardMax: 64, step: 1 })}
-        ${renderSliderHtml({ id: 'r-spokes', label: 'AZIMUTH SPOKES', value: p.spokes, min: 4, max: 36, hardMin: 2, hardMax: 72, step: 2 })}
-        ${p.mode !== 'polar' ? renderSliderHtml({ id: 'r-offset', label: p.mode === 'interference' ? 'CENTER SEPARATION' : 'TARGET OFFSET', value: p.offset, min: 0, max: 0.45, hardMin: 0, hardMax: 0.85, step: 0.01, decimals: 2 }) : ''}
-        ${renderSliderHtml({ id: 'r-angle', label: p.mode === 'interference' ? 'AXIS ANGLE' : 'SWEEP ANGLE', value: p.sweepAngle, min: 0, max: 360, hardMin: -360, hardMax: 720, step: 1, unit: '°' })}
-        ${p.mode === 'polar' ? renderSliderHtml({ id: 'r-span', label: 'SWEEP ARC SPAN', value: p.sweepSpan, min: 15, max: 240, hardMin: 5, hardMax: 350, step: 1, unit: '°' }) : ''}
-        ${p.mode === 'polar' ? renderSliderHtml({ id: 'r-pts', label: 'DATA VERTICES', value: p.dataPoints, min: 4, max: 18, hardMin: 3, hardMax: 48, step: 1 }) : ''}
+        ${isFresnel ? renderSliderHtml({ id: 'r-poles', label: 'INTERFERENCE POLES', value: p.poles, min: 1, max: 4, hardMin: 1, hardMax: 6, step: 1 }) : ''}
+        ${isPolar ? renderSliderHtml({ id: 'r-harm', label: 'HARMONIC ORDER', value: p.harmonics, min: 1, max: 9, hardMin: 1, hardMax: 18, step: 1 }) : ''}
+        ${renderSliderHtml({ id: 'r-rings', label: isFresnel ? 'OPTICAL ZONES' : isAstro ? 'ALTITUDE ARCS' : 'CONCENTRIC RINGS', value: p.rings, min: 3, max: 28, hardMin: 2, hardMax: 64, step: 1 })}
+        ${showSpokes ? renderSliderHtml({ id: 'r-spokes', label: isFresnel ? 'CROSS-GRATING' : 'AZIMUTH SPOKES', value: p.spokes, min: 4, max: 36, hardMin: 2, hardMax: 72, step: 2 }) : ''}
+        ${showOffset ? renderSliderHtml({ id: 'r-offset', label: offsetLabel, value: p.offset, min: 0, max: 0.45, hardMin: 0, hardMax: 0.85, step: 0.01, decimals: 2 }) : ''}
+        ${renderSliderHtml({ id: 'r-angle', label: angleLabel, value: p.sweepAngle, min: 0, max: 360, hardMin: -360, hardMax: 720, step: 1, unit: '°' })}
+        ${isPolar ? renderSliderHtml({ id: 'r-span', label: 'SWEEP ARC SPAN', value: p.sweepSpan, min: 15, max: 240, hardMin: 5, hardMax: 350, step: 1, unit: '°' }) : ''}
+        ${isPolar || isAstro ? renderSliderHtml({ id: 'r-pts', label: isAstro ? 'STAR NODES' : 'BAR RESOLUTION', value: p.dataPoints, min: 4, max: 18, hardMin: 3, hardMax: 48, step: 1 }) : ''}
         ${renderToggleHtml('r-ticks', 'CALIBRATED DEGREE RING', p.ticks)}
-        ${renderToggleHtml('r-accent', 'SPOT SWEEP / TARGET', p.accentSweep)}
+        ${renderToggleHtml('r-accent', isAstro ? 'SPOT ALIDADE & STARS' : isFresnel ? 'SPOT RING / FOCAL AXIS' : 'SPOT SWEEP / TARGET', p.accentSweep)}
         ${this.renderPresetStrip('radar')}
       `;
     }
@@ -1385,8 +1467,16 @@ export class GeometerApp {
           commit();
         });
       });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-tun-sec]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.section = b.dataset.tunSec as typeof p.section;
+          this.renderAll();
+          commit();
+        });
+      });
       bindSlider(this.inspectorEl, { id: 't-rings', min: 5, max: 32, hardMin: 3, hardMax: 64, step: 1 }, (v) => { p.rings = Math.round(v); live(); }, commit);
       bindSlider(this.inspectorEl, { id: 't-ribs', min: 4, max: 32, hardMin: 4, hardMax: 64, step: 2 }, (v) => { p.ribs = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 't-bend', min: -1.0, max: 1.0, hardMin: -1.6, hardMax: 1.6, step: 0.04, decimals: 2 }, (v) => { p.bend = v; live(); }, commit);
       bindSlider(this.inspectorEl, { id: 't-curve', min: 0.4, max: 3.0, hardMin: 0.25, hardMax: 5.0, step: 0.05, decimals: 2 }, (v) => { p.depthCurve = v; live(); }, commit);
       bindSlider(this.inspectorEl, { id: 't-aperture', min: 0.04, max: 0.42, hardMin: 0.02, hardMax: 0.6, step: 0.01, decimals: 2 }, (v) => { p.aperture = v; live(); }, commit);
       bindSlider(this.inspectorEl, { id: 't-vx', min: -0.38, max: 0.38, hardMin: -0.6, hardMax: 0.6, step: 0.01, decimals: 2 }, (v) => { p.vanishX = v; live(); }, commit);
@@ -1447,6 +1537,16 @@ export class GeometerApp {
           commit();
         });
       });
+      bindSlider(this.inspectorEl, { id: 'r-poles', min: 1, max: 4, hardMin: 1, hardMax: 6, step: 1 }, (v) => {
+        const wasSingle = p.poles === 1;
+        p.poles = Math.round(v);
+        if (wasSingle !== (p.poles === 1)) {
+          this.renderAll();
+        } else {
+          live();
+        }
+      }, commit);
+      bindSlider(this.inspectorEl, { id: 'r-harm', min: 1, max: 9, hardMin: 1, hardMax: 18, step: 1 }, (v) => { p.harmonics = Math.round(v); live(); }, commit);
       bindSlider(this.inspectorEl, { id: 'r-rings', min: 3, max: 28, hardMin: 2, hardMax: 64, step: 1 }, (v) => { p.rings = Math.round(v); live(); }, commit);
       bindSlider(this.inspectorEl, { id: 'r-spokes', min: 4, max: 36, hardMin: 2, hardMax: 72, step: 2 }, (v) => { p.spokes = Math.round(v); live(); }, commit);
       bindSlider(this.inspectorEl, { id: 'r-offset', min: 0, max: 0.45, hardMin: 0, hardMax: 0.85, step: 0.01, decimals: 2 }, (v) => { p.offset = v; live(); }, commit);
@@ -1738,6 +1838,17 @@ export class GeometerApp {
       }
       const base = createDefaultDocument();
       const drafts = createDefaultDrafts();
+      const rawRadar = (parsed.params.radar ?? {}) as Omit<Partial<typeof drafts.radar>, 'mode'> & {
+        mode?: string;
+      };
+      const normalizedRadar: typeof drafts.radar = {
+        ...drafts.radar,
+        ...rawRadar,
+        mode:
+          rawRadar.mode === 'interference'
+            ? 'fresnel'
+            : ((rawRadar.mode as typeof drafts.radar.mode | undefined) ?? drafts.radar.mode),
+      };
       this.doc = {
         ...base,
         ...parsed,
@@ -1746,7 +1857,7 @@ export class GeometerApp {
           tunnel: { ...drafts.tunnel, ...(parsed.params.tunnel ?? {}) },
           mesh: { ...drafts.mesh, ...(parsed.params.mesh ?? {}) },
           signal: { ...drafts.signal, ...(parsed.params.signal ?? {}) },
-          radar: { ...drafts.radar, ...(parsed.params.radar ?? {}) },
+          radar: normalizedRadar,
           vortex: { ...drafts.vortex, ...(parsed.params.vortex ?? {}) },
           trail: { ...drafts.trail, ...(parsed.params.trail ?? {}) },
           sigil: { ...drafts.sigil, ...(parsed.params.sigil ?? {}) },
