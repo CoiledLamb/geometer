@@ -50,7 +50,11 @@ export interface TunnelParams {
 }
 
 export interface MeshParams {
-  surface: 'terrain' | 'ribbon' | 'torus' | 'blob' | 'geodesic';
+  surface: 'terrain' | 'ribbon' | 'torus' | 'blob' | 'geodesic' | 'primitive';
+  /** Which solid when surface is 'primitive'. */
+  primitive: 'cube' | 'pyramid' | 'prism' | 'cylinder' | 'cone' | 'octahedron' | 'stairs';
+  /** 0 = straight sides, 1 = sides meet at the top (primitives only). */
+  taper: number;
   cols: number;
   rows: number;
   pitch: number;

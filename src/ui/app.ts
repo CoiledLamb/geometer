@@ -916,7 +916,10 @@ export class GeometerApp {
       if (s === 'horizon') return 'MONOLITHS';
       return s.toUpperCase();
     }
-    if (id === 'mesh') return this.doc.params.mesh.surface.toUpperCase();
+    if (id === 'mesh') {
+      const m = this.doc.params.mesh;
+      return m.surface === 'primitive' ? m.primitive.toUpperCase() : m.surface.toUpperCase();
+    }
     if (id === 'signal') {
       const m = this.doc.params.signal.mode;
       if (m === 'flowfield') return 'FLOW FIELD';
@@ -1038,30 +1041,48 @@ export class GeometerApp {
     if (id === 'mesh') {
       const p = this.doc.params.mesh;
       const isGeodesic = p.surface === 'geodesic';
+      const isPrim = p.surface === 'primitive';
+      const prims: Array<[typeof p.primitive, string]> = [
+        ['cube', 'CUBE'], ['pyramid', 'PYRAMID'], ['prism', 'PRISM'], ['octahedron', 'OCTA'],
+        ['cylinder', 'CYLINDER'], ['cone', 'CONE'], ['stairs', 'STAIRS'],
+      ];
       return `
         <div class="seg-grid">
           <button type="button" class="seg-opt ${p.surface === 'terrain' ? 'active' : ''}" data-mesh-surf="terrain">TERRAIN</button>
           <button type="button" class="seg-opt ${p.surface === 'blob' ? 'active' : ''}" data-mesh-surf="blob">BLOB</button>
           <button type="button" class="seg-opt ${p.surface === 'geodesic' ? 'active' : ''}" data-mesh-surf="geodesic">GEODESIC</button>
         </div>
-        <div class="seg-grid c2">
-          <button type="button" class="seg-opt ${p.surface === 'ribbon' ? 'active' : ''}" data-mesh-surf="ribbon">MÖBIUS RIBBON</button>
+        <div class="seg-grid">
+          <button type="button" class="seg-opt ${p.surface === 'ribbon' ? 'active' : ''}" data-mesh-surf="ribbon">MÖBIUS</button>
           <button type="button" class="seg-opt ${p.surface === 'torus' ? 'active' : ''}" data-mesh-surf="torus">TORUS</button>
+          <button type="button" class="seg-opt ${isPrim ? 'active' : ''}" data-mesh-surf="primitive">SOLIDS</button>
         </div>
+        ${
+          isPrim
+            ? `<div class="param-top"><span>SOLID</span></div>
+          <div class="seg-grid c4">
+            ${prims.map(([k, label]) => `<button type="button" class="seg-opt ${p.primitive === k ? 'active' : ''}" data-mesh-prim="${k}">${label}</button>`).join('')}
+          </div>`
+            : ''
+        }
         <div class="param-top"><span>SURFACE SHADING</span></div>
         <div class="seg-grid">
           <button type="button" class="seg-opt ${p.fillMode === 'wireframe' ? 'active' : ''}" data-mesh-fill="wireframe">WIRE</button>
           <button type="button" class="seg-opt ${p.fillMode === 'occluded' ? 'active' : ''}" data-mesh-fill="occluded">OCCLUDED</button>
           <button type="button" class="seg-opt ${p.fillMode === 'checker' ? 'active' : ''}" data-mesh-fill="checker">CHECKER</button>
         </div>
-        ${renderSliderHtml({ id: 'm-cols', label: isGeodesic ? 'SUBDIVISION' : 'U DIVISIONS', value: p.cols, min: 8, max: 40, hardMin: 4, hardMax: 72, step: 1 })}
-        ${!isGeodesic ? renderSliderHtml({ id: 'm-rows', label: 'V DIVISIONS', value: p.rows, min: 6, max: 36, hardMin: 4, hardMax: 72, step: 1 }) : ''}
+        ${renderSliderHtml({ id: 'm-cols', label: isGeodesic ? 'SUBDIVISION' : isPrim ? (p.primitive === 'cylinder' || p.primitive === 'cone' ? 'SEGMENTS' : 'FACE GRID') : 'U DIVISIONS', value: p.cols, min: 8, max: 40, hardMin: 4, hardMax: 72, step: 1 })}
+        ${!isGeodesic ? renderSliderHtml({ id: 'm-rows', label: isPrim ? (p.primitive === 'stairs' ? 'STEPS' : 'BANDS') : 'V DIVISIONS', value: p.rows, min: 6, max: 36, hardMin: 4, hardMax: 72, step: 1 }) : ''}
         ${renderSliderHtml({ id: 'm-pitch', label: 'CAMERA PITCH', value: p.pitch, min: 10, max: 80, hardMin: -85, hardMax: 85, step: 1, unit: '°' })}
         ${renderSliderHtml({ id: 'm-yaw', label: 'CAMERA YAW', value: p.yaw, min: -180, max: 180, hardMin: -360, hardMax: 360, step: 1, unit: '°' })}
-        ${renderSliderHtml({ id: 'm-amp', label: isGeodesic ? 'SPIKE / WARP' : 'DISPLACEMENT', value: p.amplitude, min: 0, max: 1.4, hardMin: 0, hardMax: 2.4, step: 0.02, decimals: 2 })}
-        ${renderSliderHtml({ id: 'm-freq', label: 'WAVE FREQUENCY', value: p.frequency, min: 0.5, max: 4.5, hardMin: 0.2, hardMax: 10, step: 0.05, decimals: 2 })}
-        ${renderSliderHtml({ id: 'm-twist', label: p.surface === 'ribbon' ? 'HALF-TURNS' : p.surface === 'blob' ? 'PINCH / TWIST' : 'TWIST / PINCH', value: p.twist, min: -2, max: 2, hardMin: -6, hardMax: 6, step: 0.05, decimals: 2 })}
-        ${renderToggleHtml('m-accent', isGeodesic ? 'SPOT VERTEX NODES' : 'SPOT RIDGE / SPINE', p.accentContour)}
+        ${renderSliderHtml({ id: 'm-amp', label: isGeodesic ? 'SPIKE / WARP' : isPrim ? 'HEIGHT' : 'DISPLACEMENT', value: p.amplitude, min: 0, max: 1.4, hardMin: 0, hardMax: 2.4, step: 0.02, decimals: 2 })}
+        ${
+          isPrim
+            ? renderSliderHtml({ id: 'm-taper', label: 'TAPER', value: p.taper, min: 0, max: 0.98, hardMin: 0, hardMax: 0.98, step: 0.02, decimals: 2 })
+            : renderSliderHtml({ id: 'm-freq', label: 'WAVE FREQUENCY', value: p.frequency, min: 0.5, max: 4.5, hardMin: 0.2, hardMax: 10, step: 0.05, decimals: 2 })
+        }
+        ${renderSliderHtml({ id: 'm-twist', label: p.surface === 'ribbon' ? 'HALF-TURNS' : p.surface === 'blob' ? 'PINCH / TWIST' : isPrim ? 'TWIST' : 'TWIST / PINCH', value: p.twist, min: -2, max: 2, hardMin: -6, hardMax: 6, step: 0.05, decimals: 2 })}
+        ${renderToggleHtml('m-accent', isGeodesic ? 'SPOT VERTEX NODES' : isPrim ? 'SPOT TOP EDGE' : 'SPOT RIDGE / SPINE', p.accentContour)}
         ${this.renderPresetStrip('mesh')}
       `;
     }
@@ -1562,9 +1583,20 @@ export class GeometerApp {
       this.bindCheck('t-accent', (c) => { p.accentCore = c; live(); commit(); });
     } else if (id === 'mesh') {
       const p = this.doc.params.mesh;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-mesh-prim]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.primitive = b.dataset.meshPrim as typeof p.primitive;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 'm-taper', min: 0, max: 0.98, hardMin: 0, hardMax: 0.98, step: 0.02, decimals: 2 }, (v) => { p.taper = v; live(); }, commit);
       this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-mesh-surf]').forEach((b) => {
         b.addEventListener('click', () => {
-          p.surface = b.dataset.meshSurf as typeof p.surface;
+          const next = b.dataset.meshSurf as typeof p.surface;
+          // solids start straight; a twist left over from terrain or blob just bends the box
+          if (next === 'primitive' && p.surface !== 'primitive') p.twist = 0;
+          p.surface = next;
           this.renderAll();
           commit();
         });
