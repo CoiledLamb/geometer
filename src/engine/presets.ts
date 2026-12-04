@@ -956,9 +956,18 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
   },
 ];
 
-export function shuffleActiveGenerator(doc: GeometerDocument): void {
+/** A fresh random seed in geometer's GEO-xxxx shape (the same one SHUFFLE uses). */
+export function randomGeoSeed(): string {
   // mimeographist's helper prefixes MG-; geometer seeds read GEO-xxxx like the default
-  const nextSeed = `GEO-${randomSeedString().slice(-4).toUpperCase()}`;
+  return `GEO-${randomSeedString().slice(-4).toUpperCase()}`;
+}
+
+/**
+ * Shuffles the active generator's params (keeping its mode/projection/surface) and sets
+ * `doc.seed`. Pass `seed` to make the shuffle reproducible (the seed sheet relies on this).
+ */
+export function shuffleActiveGenerator(doc: GeometerDocument, seed?: string): void {
+  const nextSeed = seed ?? randomGeoSeed();
   doc.seed = nextSeed;
   const rng = new PRNG(`shuffle:${doc.activeGenerator}:${nextSeed}`);
 

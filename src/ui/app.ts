@@ -30,6 +30,7 @@ import {
   shuffleActiveGenerator,
 } from '../engine/presets';
 import { normalizeGeometerDoc } from '../engine/docCodec';
+import { SeedSheet } from './seedSheet';
 import { buildGeometerSvg, BuiltSvgResult, renderSvgToPngBlob } from '../engine/renderer';
 import {
   ASPECT_SPECS,
@@ -221,6 +222,8 @@ export class GeometerApp {
   };
 
   private viewport: ViewportController | null = null;
+  private sheet: SeedSheet | null = null;
+  private sheetBtn!: HTMLButtonElement;
   private stageEl!: HTMLElement;
   private surfaceEl!: HTMLElement;
   private svgHostEl!: HTMLElement;
@@ -349,6 +352,7 @@ export class GeometerApp {
                   <input type="text" id="inp-seed" maxlength="16" spellcheck="false" />
                 </div>
                 <button type="button" class="tb-btn" id="btn-shuffle" title="Shuffle active generator (R)">SHUFFLE [R]</button>
+                <button type="button" class="tb-btn" id="btn-sheet" title="Seed sheet: a grid of variants to pick from (S)" aria-pressed="false">SHEET [S]</button>
                 <button type="button" class="tb-btn" id="btn-reset" title="Reset active generator defaults">↺ RESET</button>
               </div>
               <div class="geo-toolbar-group">
@@ -430,6 +434,22 @@ export class GeometerApp {
     });
 
     this.root.querySelector('#btn-shuffle')!.addEventListener('click', () => this.handleShuffle());
+    this.sheetBtn = this.root.querySelector('#btn-sheet')!;
+    this.sheetBtn.addEventListener('click', () => this.sheet?.toggle(this.doc));
+    this.sheet = new SeedSheet(this.stageEl, {
+      onPick: (variant, { keepOpen }) => {
+        this.doc = variant;
+        if (!keepOpen) this.sheet?.setOpen(false);
+        this.renderAll();
+        this.pushHistorySnapshot();
+        showBenchToast(`USING ${variant.seed}`, { tone: 'signal', durationMs: 1300 });
+      },
+      onOpenChange: (open) => {
+        this.sheetBtn.classList.toggle('active', open);
+        this.sheetBtn.setAttribute('aria-pressed', String(open));
+        this.renderStatusHint();
+      },
+    });
     this.root.querySelector('#btn-reset')!.addEventListener('click', () => this.handleResetActive());
     this.root.querySelector('#btn-copy-svg')!.addEventListener('click', () => void this.handleCopySvg());
     this.root.querySelector('#btn-export-svg')!.addEventListener('click', () => this.handleDownloadSvg());
@@ -665,6 +685,12 @@ export class GeometerApp {
       if (key === 'r') {
         ev.preventDefault();
         this.handleShuffle();
+      } else if (key === 's') {
+        ev.preventDefault();
+        this.sheet?.toggle(this.doc);
+      } else if (key === 'escape' && this.sheet?.isOpen()) {
+        ev.preventDefault();
+        this.sheet.setOpen(false);
       } else if (key === '0') {
         ev.preventDefault();
         this.viewport?.fit();
@@ -737,6 +763,11 @@ export class GeometerApp {
   }
 
   private handleShuffle(): void {
+    // with the sheet up, R means "new batch", not "change the plate behind it"
+    if (this.sheet?.isOpen()) {
+      this.sheet.reroll();
+      return;
+    }
     shuffleActiveGenerator(this.doc);
     this.renderAll();
     this.pushHistorySnapshot();
@@ -799,7 +830,16 @@ export class GeometerApp {
     this.statusLeftEl.innerHTML = `<strong>${genMeta.code} ${genMeta.label}</strong> · ${esc(
       this.lastBuild.metaLabel
     )} · ${this.lastBuild.width}×${this.lastBuild.height}px · ${this.lastBuild.elementCount} VECTORS`;
-    this.statusRightEl.textContent = `${dragHint.label} · [1–8] MODE · [R] SHUFFLE · [0] FIT`;
+    this.renderStatusHint();
+    this.sheet?.refresh(this.doc);
+  }
+
+  private renderStatusHint(): void {
+    if (this.sheet?.isOpen()) {
+      this.statusRightEl.textContent = '[R] REROLL · [S]/[ESC] CLOSE · [1–8] MODE';
+      return;
+    }
+    this.statusRightEl.textContent = `${this.getCanvasDragHint().label} · [1–8] MODE · [R] SHUFFLE · [S] SHEET · [0] FIT`;
   }
 
   private renderInspector(): void {
