@@ -926,14 +926,68 @@ input[type='range'] {
 }
 
 .geo-sheet-cell {
+  position: relative;
+  min-width: 0;
+}
+
+.geo-sheet-pick {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  width: 100%;
   padding: 0;
   border: none;
   background: transparent;
   cursor: pointer;
   text-align: left;
+}
+
+.geo-sheet-keep {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-bright);
+  background: var(--panel-glass);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.geo-sheet-cell:hover .geo-sheet-keep,
+.geo-sheet-keep:focus-visible,
+.geo-sheet-cell.is-kept .geo-sheet-keep {
+  opacity: 1;
+}
+
+.geo-sheet-keep:hover {
+  border-color: var(--accent-signal);
+  color: var(--accent-signal);
+}
+
+.geo-sheet-cell.is-kept .geo-sheet-keep {
+  border-color: var(--cta-bg);
+  background: var(--cta-bg);
+  color: var(--cta-fg);
+}
+
+.geo-sheet-cell.is-kept .geo-sheet-thumb {
+  box-shadow: 0 0 0 2px var(--cta-bg);
+}
+
+.geo-sheet-cell.is-kept .geo-sheet-seed {
+  color: var(--accent-signal);
+}
+
+@media (hover: none) {
+  .geo-sheet-keep {
+    opacity: 1;
+  }
 }
 
 .geo-sheet-thumb {
@@ -956,12 +1010,12 @@ input[type='range'] {
   opacity: 0.35;
 }
 
-.geo-sheet-cell:hover .geo-sheet-thumb,
-.geo-sheet-cell:focus-visible .geo-sheet-thumb {
+.geo-sheet-pick:hover .geo-sheet-thumb,
+.geo-sheet-pick:focus-visible .geo-sheet-thumb {
   box-shadow: 0 0 0 2px var(--accent-signal);
 }
 
-.geo-sheet-cell:focus-visible {
+.geo-sheet-pick:focus-visible {
   outline: none;
 }
 
@@ -972,7 +1026,7 @@ input[type='range'] {
   color: var(--ink-muted);
 }
 
-.geo-sheet-cell:hover .geo-sheet-seed {
+.geo-sheet-pick:hover .geo-sheet-seed {
   color: var(--accent-signal);
 }
 
@@ -996,10 +1050,35 @@ input[type='range'] {
     linear-gradient(-45deg, transparent 75%, #cbc4b5 75%);
 }
 
-.geo-sheet-hint {
-  margin: 0;
+.geo-sheet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
   padding: 6px 12px;
   border-top: 1px solid var(--border-hard);
+  background: var(--bg-panel);
+}
+
+.geo-sheet-pack {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.geo-sheet-kept {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.geo-sheet-hint {
+  margin: 0;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.08em;
