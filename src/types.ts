@@ -1,3 +1,4 @@
+import { BENCH_FORMATS, type BenchFormatId } from 'brutalbench/formats';
 import type { BenchPaletteId } from 'brutalbench/palettes';
 
 export type GeneratorId =
@@ -10,7 +11,7 @@ export type GeneratorId =
   | 'trail'
   | 'sigil';
 
-export type AspectPresetId = '1:1' | '4:5' | '3:4' | '16:9' | 'A4';
+export type AspectPresetId = Exclude<BenchFormatId, 'custom'> | '3:4';
 
 export type PlateFrameStyle = 'none' | 'hairline' | 'crops' | 'spec-plate';
 
@@ -197,14 +198,18 @@ export interface AspectSpec {
   label: string;
   width: number;
   height: number;
+  printNote?: string;
 }
 
 export const ASPECT_SPECS: AspectSpec[] = [
-  { id: '1:1', label: '1:1 PLATE', width: 1000, height: 1000 },
-  { id: '4:5', label: '4:5 POSTER', width: 880, height: 1100 },
+  ...BENCH_FORMATS.map((f) => ({
+    id: f.id,
+    label: f.label,
+    width: f.width,
+    height: f.height,
+    printNote: f.printNote,
+  })),
   { id: '3:4', label: '3:4 PRINT', width: 900, height: 1200 },
-  { id: 'A4', label: 'A4 SHEET', width: 840, height: 1188 },
-  { id: '16:9', label: '16:9 WIDE', width: 1280, height: 720 },
 ];
 
 export function getAspectSpec(id: AspectPresetId): AspectSpec {

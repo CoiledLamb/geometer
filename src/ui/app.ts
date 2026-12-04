@@ -1,12 +1,28 @@
-import { resolveSiblingUrl } from 'brutalbench/apps';
-import { createBenchId, putBenchAsset } from 'brutalbench/bus';
+import type { BenchAppId } from 'brutalbench/apps';
+import {
+  type BenchAsset,
+  type StudioBusController,
+  createStudioBusController,
+} from 'brutalbench/bus';
 import { copyTextToClipboard, downloadBlob, downloadTextFile } from 'brutalbench/io';
-import { BENCH_PALETTES, BenchPaletteId, getBenchPalette } from 'brutalbench/palettes';
+import { getBenchBrandLockup } from 'brutalbench/mascots';
+import {
+  type BenchPaletteId,
+  getAllBenchPalettes,
+  getBenchPalette,
+  removeCustomBenchPalette,
+  subscribeBenchPalettes,
+} from 'brutalbench/palettes';
 import { bindStudioShortcuts, isEditableTarget } from 'brutalbench/shortcuts';
 import { mountBrandSwitcher } from 'brutalbench/switcher';
 import { getBenchTheme, initBenchTheme, setBenchTheme } from 'brutalbench/theme';
 import { attachDropzoneScrim, showBenchToast } from 'brutalbench/toast';
-import { createViewportController, ViewportController } from 'brutalbench/viewport';
+import {
+  type BenchTransferTrayHandle,
+  createBenchSendToMenu,
+  mountBenchTransferTray,
+} from 'brutalbench/tray';
+import { createViewportController, type ViewportController } from 'brutalbench/viewport';
 import {
   createDefaultDocument,
   createDefaultDrafts,
@@ -22,7 +38,6 @@ import {
   GeometerDocument,
   PlateFrameStyle,
 } from '../types';
-import { GEOMETER_MARK_SVG, GEOMETER_WORDMARK_SVG } from './wordmark';
 
 type AccordionId = 'generator' | 'palette' | 'plate' | 'recipe';
 
@@ -183,7 +198,10 @@ export class GeometerApp {
   private root: HTMLElement;
   private doc: GeometerDocument;
   private lastBuild: BuiltSvgResult;
-  private sessionId = createBenchId('geo');
+  private busController!: StudioBusController;
+  private trayHandle: BenchTransferTrayHandle | null = null;
+  private refUnderlay: { url: string; label: string; visible: boolean; opacity: number } | null =
+    null;
   private pngScale: 1 | 2 | 4 = 2;
 
   private undoStack: string[] = [];
@@ -225,6 +243,11 @@ export class GeometerApp {
     this.bindGlobalEvents();
     this.pushHistorySnapshot();
     this.renderAll();
+
+    subscribeBenchPalettes(() => {
+      this.renderAll();
+    });
+    void this.initBenchHandoff();
 
     // Fit artboard after initial layout pass
     requestAnimationFrame(() => this.viewport?.fit());
@@ -307,12 +330,13 @@ export class GeometerApp {
   }
 
   private buildShell(): void {
+    const brandLockup = getBenchBrandLockup('geometer');
     this.root.innerHTML = `
       <div class="geo-shell">
         <header class="geo-topbar">
           <div class="brand" id="geo-brand">
-            ${GEOMETER_MARK_SVG}
-            ${GEOMETER_WORDMARK_SVG}
+            ${brandLockup?.mascot ?? ''}
+            ${brandLockup?.wordmark ?? ''}
           </div>
           <nav class="geo-tabs" id="geo-tabs" role="tablist" aria-label="Vector Generators"></nav>
           <div class="geo-export-bar">
@@ -340,15 +364,15 @@ export class GeometerApp {
               </div>
               <div class="geo-toolbar-group">
                 <button type="button" class="tb-btn" id="btn-alpha-quick" title="Toggle transparent alpha ground (for TESSELATOR plates)">ALPHA</button>
-                <button type="button" class="tb-btn handoff" id="btn-send-tessel" title="Push SVG plate to TESSELATOR">SEND TO TESSELATOR ↗</button>
-                <button type="button" class="tb-btn handoff" id="btn-send-mimeo" title="Push SVG plate to MIMEOGRAPHIST">DITHER IN MIMEO ↗</button>
+                <span id="geo-sendto-slot"></span>
                 <button type="button" class="tb-btn" id="btn-theme" title="Toggle Darkroom / Paper Light">☾</button>
               </div>
             </div>
 
             <div class="geo-viewport" id="geo-viewport">
-              <div class="geo-surface" id="geo-surface">
-                <div class="geo-svg-host" id="geo-svg-host"></div>
+              <div class="geo-surface" id="geo-surface" style="position:relative">
+                <img id="geo-ref-underlay" alt="" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;z-index:0" />
+                <div class="geo-svg-host" id="geo-svg-host" style="position:relative;z-index:1"></div>
               </div>
               <div class="geo-zoom-hud">
                 <button type="button" class="geo-zoom-btn" id="btn-zoom-out" title="Zoom out">−</button>
@@ -373,6 +397,18 @@ export class GeometerApp {
     const brandEl = this.root.querySelector<HTMLElement>('#geo-brand');
     if (brandEl) {
       mountBrandSwitcher(brandEl, { currentApp: 'geometer' });
+    }
+    const sendToSlot = this.root.querySelector<HTMLElement>('#geo-sendto-slot');
+    if (sendToSlot) {
+      sendToSlot.replaceWith(
+        createBenchSendToMenu({
+          currentApp: 'geometer',
+          kind: 'plate-image',
+          label: 'SEND TO ▾',
+          buttonClassName: 'tb-btn handoff',
+          onSelectTarget: (targetApp) => this.pushToSibling(targetApp),
+        })
+      );
     }
 
     this.tabsEl = this.root.querySelector('#geo-tabs')!;
@@ -431,9 +467,6 @@ export class GeometerApp {
         { tone: 'signal', durationMs: 1300 }
       );
     });
-
-    this.root.querySelector('#btn-send-tessel')!.addEventListener('click', () => void this.pushToSibling('tesselator'));
-    this.root.querySelector('#btn-send-mimeo')!.addEventListener('click', () => void this.pushToSibling('mimeographist'));
 
     this.root.querySelector('#btn-zoom-out')!.addEventListener('click', () => this.viewport?.zoomBy(0.84));
     this.root.querySelector('#btn-zoom-in')!.addEventListener('click', () => this.viewport?.zoomBy(1.18));
@@ -758,6 +791,17 @@ export class GeometerApp {
     this.surfaceEl.dataset.dragMode = dragHint.mode;
     this.svgHostEl.innerHTML = this.lastBuild.svg;
 
+    const refImg = this.surfaceEl.querySelector<HTMLImageElement>('#geo-ref-underlay');
+    if (refImg) {
+      if (this.refUnderlay && this.refUnderlay.visible) {
+        refImg.src = this.refUnderlay.url;
+        refImg.style.opacity = String(this.refUnderlay.opacity);
+        refImg.style.display = 'block';
+      } else {
+        refImg.style.display = 'none';
+      }
+    }
+
     if (prevW !== this.lastBuild.width || prevH !== this.lastBuild.height) {
       this.viewport?.fit();
     }
@@ -770,6 +814,8 @@ export class GeometerApp {
   }
 
   private renderInspector(): void {
+    this.trayHandle?.destroy();
+    this.trayHandle = null;
     const activeMeta = GENERATOR_LIST.find((g) => g.id === this.doc.activeGenerator)!;
     const activePal = getBenchPalette(this.doc.paletteId);
     const palBadge = this.doc.useCustomColors
@@ -1184,10 +1230,11 @@ export class GeometerApp {
 
   private renderPaletteControls(): string {
     const resolved = this.lastBuild.colors;
-    const isAlpha = this.doc.transparentGround || (!this.doc.useCustomColors && getBenchPalette(this.doc.paletteId).bg === null);
+    const activeSpec = getBenchPalette(this.doc.paletteId);
+    const isAlpha = this.doc.transparentGround || (!this.doc.useCustomColors && activeSpec.bg === null);
     return `
       <div class="swatch-grid">
-        ${BENCH_PALETTES.map((pal) => {
+        ${getAllBenchPalettes().map((pal) => {
           const active = !this.doc.useCustomColors && this.doc.paletteId === pal.id;
           const isPalAlpha = pal.bg === null;
           return `
@@ -1195,7 +1242,7 @@ export class GeometerApp {
               type="button"
               class="pal-btn ${active ? 'active' : ''}"
               data-pal="${pal.id}"
-              title="${esc(pal.name)}"
+              title="${esc(pal.isCustom ? `${pal.name} (Shift+Click to remove)` : pal.name)}"
             >
               <span class="pal-chip ${isPalAlpha ? 'alpha' : ''}" style="${
                 isPalAlpha ? '' : `background:${pal.previewBg};`
@@ -1204,6 +1251,11 @@ export class GeometerApp {
             </button>`;
         }).join('')}
       </div>
+      ${
+        !this.doc.useCustomColors && activeSpec.isCustom
+          ? `<button type="button" class="action-btn" id="btn-del-custom-pal" style="margin-bottom:6px">REMOVE CUSTOM PALETTE (${esc(activeSpec.name)}) ×</button>`
+          : ''
+      }
       ${renderToggleHtml('alpha-ground', 'TRANSPARENT ALPHA GROUND', isAlpha)}
       <div class="color-trio">
         <label class="color-cell" title="Paper / Background color">
@@ -1226,10 +1278,10 @@ export class GeometerApp {
     return `
       <div class="param-top"><span>CANVAS ASPECT</span></div>
       <div class="seg-grid c5">
-        ${ASPECT_SPECS.map(
-          (a) =>
-            `<button type="button" class="seg-opt ${this.doc.aspect === a.id ? 'active' : ''}" data-aspect="${a.id}">${a.id}</button>`
-        ).join('')}
+        ${ASPECT_SPECS.map((a) => {
+          const short = a.id === 'LETTER' ? 'LTR' : a.id.replace('x', '×');
+          return `<button type="button" class="seg-opt ${this.doc.aspect === a.id ? 'active' : ''}" data-aspect="${a.id}" title="${esc(a.printNote ? `${a.label} (${a.printNote})` : a.label)}">${short}</button>`;
+        }).join('')}
       </div>
       <div class="param-top"><span>PLATE FRAME</span></div>
       <div class="seg-grid c4">
@@ -1245,6 +1297,15 @@ export class GeometerApp {
   }
 
   private renderRecipeControls(): string {
+    const refHtml = this.refUnderlay
+      ? `
+      <div class="recipe-row" style="margin-top:6px">
+        <button type="button" class="action-btn ${this.refUnderlay.visible ? 'signal' : ''}" id="btn-ref-toggle">${
+          this.refUnderlay.visible ? 'HIDE REF UNDERLAY' : 'SHOW REF UNDERLAY'
+        }</button>
+        <button type="button" class="action-btn" id="btn-ref-clear">CLEAR REF ×</button>
+      </div>`
+      : '';
     return `
       <div class="recipe-row">
         <button type="button" class="action-btn" id="btn-save-json">↓ SAVE .JSON</button>
@@ -1252,6 +1313,8 @@ export class GeometerApp {
       </div>
       <button type="button" class="action-btn signal" id="btn-ins-tessel">SEND TO TESSELATOR ↗</button>
       <button type="button" class="action-btn signal" id="btn-ins-mimeo">DITHER IN MIMEO ↗</button>
+      ${refHtml}
+      <div id="geo-bench-tray" style="margin-top:8px"></div>
     `;
   }
 
@@ -1524,9 +1587,24 @@ export class GeometerApp {
 
   private bindPaletteControls(): void {
     this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-pal]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (ev) => {
         const palId = btn.dataset.pal as BenchPaletteId;
         const spec = getBenchPalette(palId);
+        if (ev.shiftKey && spec.isCustom) {
+          void removeCustomBenchPalette(palId).then(() => {
+            if (this.doc.paletteId === palId) {
+              const fallback = getBenchPalette('paper-ink');
+              this.doc.paletteId = 'paper-ink';
+              this.doc.paper = fallback.bg ?? '#EBE7DF';
+              this.doc.ink = fallback.tones[0];
+              this.doc.spot = fallback.spotInk ?? fallback.tones[1];
+            }
+            this.renderAll();
+            this.pushHistorySnapshot();
+            showBenchToast('REMOVED CUSTOM BUS PALETTE');
+          });
+          return;
+        }
         this.doc.paletteId = palId;
         this.doc.useCustomColors = false;
         this.doc.transparentGround = spec.bg === null;
@@ -1535,6 +1613,20 @@ export class GeometerApp {
         this.doc.spot = spec.spotInk ?? spec.tones[1];
         this.renderAll();
         this.pushHistorySnapshot();
+      });
+    });
+
+    this.inspectorEl.querySelector('#btn-del-custom-pal')?.addEventListener('click', () => {
+      const id = this.doc.paletteId;
+      void removeCustomBenchPalette(id).then(() => {
+        const fallback = getBenchPalette('paper-ink');
+        this.doc.paletteId = 'paper-ink';
+        this.doc.paper = fallback.bg ?? '#EBE7DF';
+        this.doc.ink = fallback.tones[0];
+        this.doc.spot = fallback.spotInk ?? fallback.tones[1];
+        this.renderAll();
+        this.pushHistorySnapshot();
+        showBenchToast('REMOVED CUSTOM BUS PALETTE');
       });
     });
 
@@ -1611,6 +1703,29 @@ export class GeometerApp {
 
     this.inspectorEl.querySelector('#btn-ins-tessel')?.addEventListener('click', () => void this.pushToSibling('tesselator'));
     this.inspectorEl.querySelector('#btn-ins-mimeo')?.addEventListener('click', () => void this.pushToSibling('mimeographist'));
+    this.inspectorEl.querySelector('#btn-ref-toggle')?.addEventListener('click', () => {
+      if (!this.refUnderlay) return;
+      this.refUnderlay.visible = !this.refUnderlay.visible;
+      this.renderAll();
+    });
+    this.inspectorEl.querySelector('#btn-ref-clear')?.addEventListener('click', () => {
+      if (this.refUnderlay?.url.startsWith('blob:')) {
+        URL.revokeObjectURL(this.refUnderlay.url);
+      }
+      this.refUnderlay = null;
+      this.renderAll();
+    });
+
+    const trayHost = this.inspectorEl.querySelector<HTMLElement>('#geo-bench-tray');
+    if (trayHost) {
+      this.trayHandle = mountBenchTransferTray(trayHost, {
+        currentApp: 'geometer',
+        limit: 6,
+        useLabel: 'UNDERLAY',
+        filter: (a) => Boolean(a.hasBlob),
+        onSelectAsset: (asset) => this.applyIncomingBenchAsset(asset),
+      });
+    }
   }
 
   private async importRecipeFile(file: File): Promise<void> {
@@ -1674,36 +1789,70 @@ export class GeometerApp {
     }
   }
 
-  private async pushToSibling(target: 'tesselator' | 'mimeographist'): Promise<void> {
+  private async initBenchHandoff(): Promise<void> {
+    this.busController = createStudioBusController({
+      appId: 'geometer',
+      onReceiveAsset: (asset) => this.applyIncomingBenchAsset(asset),
+    });
+    await this.busController.init();
+  }
+
+  private applyIncomingBenchAsset(asset: BenchAsset): void {
+    if (asset.formatId && asset.formatId !== 'custom' && ASPECT_SPECS.some((a) => a.id === asset.formatId)) {
+      this.doc.aspect = asset.formatId;
+    }
+    if (asset.paletteId && !this.doc.useCustomColors) {
+      const spec = getBenchPalette(asset.paletteId);
+      this.doc.paletteId = asset.paletteId;
+      this.doc.paper = spec.bg ?? (spec.isLightInk ? '#0A0A0A' : '#EBE7DF');
+      this.doc.ink = spec.tones[0];
+      this.doc.spot = spec.spotInk ?? spec.tones[1];
+    }
+
+    if (asset.blob) {
+      if (this.refUnderlay?.url.startsWith('blob:')) {
+        URL.revokeObjectURL(this.refUnderlay.url);
+      }
+      this.refUnderlay = {
+        url: URL.createObjectURL(asset.blob),
+        label: asset.label,
+        visible: true,
+        opacity: 0.42,
+      };
+      this.doc.transparentGround = true;
+      this.openSections.recipe = true;
+      this.renderAll();
+      showBenchToast(`LOADED "${asset.label}" AS REFERENCE UNDERLAY`, { tone: 'signal' });
+    }
+  }
+
+  private async pushToSibling(target: BenchAppId): Promise<void> {
     try {
       const svgBlob = new Blob([this.lastBuild.svg], { type: 'image/svg+xml' });
       const label = `GEO ${this.lastBuild.metaLabel} (${this.doc.seed})`;
+      const expectReturn = target === 'mimeographist';
 
-      const asset = await putBenchAsset({
-        kind: 'plate-image',
-        fromApp: 'geometer',
-        toApp: target,
-        ...(target === 'mimeographist' ? { sessionId: this.sessionId } : {}),
-        label,
-        blob: svgBlob,
-        mimeType: 'image/svg+xml',
-        width: this.lastBuild.width,
-        height: this.lastBuild.height,
-        meta: {
-          generator: this.doc.activeGenerator,
-          seed: this.doc.seed,
+      await this.busController.sendToStudio(
+        target,
+        {
+          kind: 'plate-image',
+          label,
+          blob: svgBlob,
+          mimeType: 'image/svg+xml',
+          width: this.lastBuild.width,
+          height: this.lastBuild.height,
+          ...(this.doc.aspect !== '3:4' ? { formatId: this.doc.aspect } : {}),
+          paletteId: this.doc.paletteId,
+          hasAlpha: this.lastBuild.colors.paper === null,
+          recipe: { app: 'geometer', payload: JSON.stringify(this.doc) },
+          meta: {
+            generator: this.doc.activeGenerator,
+            seed: this.doc.seed,
+          },
         },
-      });
-
-      const url = resolveSiblingUrl(target, {
-        bench: asset.id,
-        from: 'geometer',
-        ...(target === 'mimeographist' ? { session: this.sessionId } : {}),
-      });
-      const tabName = target === 'tesselator' ? 'brutalbench-tessel' : 'brutalbench-mimeo';
-      window.open(url, tabName);
-      const targetName = target === 'tesselator' ? 'TESSELATOR' : 'MIMEOGRAPHIST';
-      showBenchToast(`SENT "${label}" TO ${targetName} ↗`, { tone: 'signal' });
+        { openTab: true, expectReturn }
+      );
+      showBenchToast(`SENT "${label}" TO ${target.toUpperCase()} ↗`, { tone: 'signal' });
     } catch {
       showBenchToast('TRANSFER BUS HANDOFF FAILED', { tone: 'warn' });
     }
