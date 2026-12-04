@@ -29,6 +29,7 @@ import {
   GEOMETER_PRESETS,
   shuffleActiveGenerator,
 } from '../engine/presets';
+import { normalizeGeometerDoc } from '../engine/docCodec';
 import { buildGeometerSvg, BuiltSvgResult, renderSvgToPngBlob } from '../engine/renderer';
 import {
   ASPECT_SPECS,
@@ -200,8 +201,14 @@ export class GeometerApp {
   private lastBuild: BuiltSvgResult;
   private busController!: StudioBusController;
   private trayHandle: BenchTransferTrayHandle | null = null;
-  private refUnderlay: { url: string; label: string; visible: boolean; opacity: number } | null =
-    null;
+  private refUnderlay: {
+    url: string;
+    label: string;
+    visible: boolean;
+    opacity: number;
+    /** ground setting before the underlay switched it to alpha, restored on clear */
+    prevTransparentGround: boolean;
+  } | null = null;
   private pngScale: 1 | 2 | 4 = 2;
 
   private undoStack: string[] = [];
@@ -256,36 +263,7 @@ export class GeometerApp {
   private loadSavedDraft(): GeometerDocument | null {
     try {
       const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as Partial<GeometerDocument>;
-      if (!parsed || parsed.version !== 1 || !parsed.params) return null;
-      const base = createDefaultDocument();
-      const drafts = createDefaultDrafts();
-      const rawRadar = (parsed.params.radar ?? {}) as Omit<Partial<typeof drafts.radar>, 'mode'> & {
-        mode?: string;
-      };
-      const normalizedRadar: typeof drafts.radar = {
-        ...drafts.radar,
-        ...rawRadar,
-        mode:
-          rawRadar.mode === 'interference'
-            ? 'fresnel'
-            : ((rawRadar.mode as typeof drafts.radar.mode | undefined) ?? drafts.radar.mode),
-      };
-      return {
-        ...base,
-        ...parsed,
-        params: {
-          globe: { ...drafts.globe, ...(parsed.params.globe ?? {}) },
-          tunnel: { ...drafts.tunnel, ...(parsed.params.tunnel ?? {}) },
-          mesh: { ...drafts.mesh, ...(parsed.params.mesh ?? {}) },
-          signal: { ...drafts.signal, ...(parsed.params.signal ?? {}) },
-          radar: normalizedRadar,
-          vortex: { ...drafts.vortex, ...(parsed.params.vortex ?? {}) },
-          trail: { ...drafts.trail, ...(parsed.params.trail ?? {}) },
-          sigil: { ...drafts.sigil, ...(parsed.params.sigil ?? {}) },
-        },
-      };
+      return raw ? normalizeGeometerDoc(JSON.parse(raw)) : null;
     } catch {
       return null;
     }
@@ -417,7 +395,7 @@ export class GeometerApp {
           kind: 'plate-image',
           label: 'SEND TO ▾',
           buttonClassName: 'tb-btn handoff',
-          onSelectTarget: (targetApp) => this.pushToSibling(targetApp),
+          onSelectTarget: (targetApp) => void this.pushToSibling(targetApp),
         })
       );
     }
@@ -844,7 +822,7 @@ export class GeometerApp {
       )}
       ${this.renderAccordion('palette', 'PALETTE & GROUND', palBadge, this.renderPaletteControls())}
       ${this.renderAccordion('plate', 'PLATE & STROKE', this.doc.aspect, this.renderPlateControls())}
-      ${this.renderAccordion('recipe', 'RECIPE & HANDOFF', 'SVG / JSON', this.renderRecipeControls())}
+      ${this.renderAccordion('recipe', 'RECIPE & SEND', 'JSON / BUS', this.renderRecipeControls())}
     `;
 
     // Bind accordion headers
@@ -949,7 +927,7 @@ export class GeometerApp {
             <div class="seg-grid">
               <button type="button" class="seg-opt ${p.backface === 'hidden' ? 'active' : ''}" data-globe-back="hidden">HIDDEN</button>
               <button type="button" class="seg-opt ${p.backface === 'dashed' ? 'active' : ''}" data-globe-back="dashed">DASHED</button>
-              <button type="button" class="seg-opt ${p.backface === 'solid' ? 'active' : ''}" data-globe-back="solid">WIRE</button>
+              <button type="button" class="seg-opt ${p.backface === 'solid' ? 'active' : ''}" data-globe-back="solid">SOLID</button>
             </div>`
             : ''
         }
@@ -1393,8 +1371,7 @@ export class GeometerApp {
         <button type="button" class="action-btn" id="btn-save-json">↓ SAVE .JSON</button>
         <button type="button" class="action-btn" id="btn-load-json">↑ LOAD .JSON</button>
       </div>
-      <button type="button" class="action-btn signal" id="btn-ins-tessel">SEND TO TESSELATOR ↗</button>
-      <button type="button" class="action-btn signal" id="btn-ins-mimeo">DITHER IN MIMEO ↗</button>
+      <span id="geo-insp-sendto-slot"></span>
       ${refHtml}
       <div id="geo-bench-tray" style="margin-top:8px"></div>
     `;
@@ -1801,8 +1778,15 @@ export class GeometerApp {
       this.recipeFileInput.click();
     });
 
-    this.inspectorEl.querySelector('#btn-ins-tessel')?.addEventListener('click', () => void this.pushToSibling('tesselator'));
-    this.inspectorEl.querySelector('#btn-ins-mimeo')?.addEventListener('click', () => void this.pushToSibling('mimeographist'));
+    this.inspectorEl.querySelector('#geo-insp-sendto-slot')?.replaceWith(
+      createBenchSendToMenu({
+        currentApp: 'geometer',
+        kind: 'plate-image',
+        label: 'SEND PLATE TO ▾',
+        buttonClassName: 'action-btn signal',
+        onSelectTarget: (targetApp) => void this.pushToSibling(targetApp),
+      })
+    );
     this.inspectorEl.querySelector('#btn-ref-toggle')?.addEventListener('click', () => {
       if (!this.refUnderlay) return;
       this.refUnderlay.visible = !this.refUnderlay.visible;
@@ -1812,7 +1796,12 @@ export class GeometerApp {
       if (this.refUnderlay?.url.startsWith('blob:')) {
         URL.revokeObjectURL(this.refUnderlay.url);
       }
+      const restoreGround = this.refUnderlay?.prevTransparentGround;
       this.refUnderlay = null;
+      if (restoreGround === false && this.doc.transparentGround) {
+        this.doc.transparentGround = false;
+        this.pushHistorySnapshot();
+      }
       this.renderAll();
     });
 
@@ -1829,46 +1818,21 @@ export class GeometerApp {
   }
 
   private async importRecipeFile(file: File): Promise<void> {
+    let next: GeometerDocument | null = null;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as Partial<GeometerDocument>;
-      if (!parsed || parsed.version !== 1 || !parsed.params) {
-        showBenchToast('INVALID GEOMETER RECIPE', { tone: 'warn' });
-        return;
-      }
-      const base = createDefaultDocument();
-      const drafts = createDefaultDrafts();
-      const rawRadar = (parsed.params.radar ?? {}) as Omit<Partial<typeof drafts.radar>, 'mode'> & {
-        mode?: string;
-      };
-      const normalizedRadar: typeof drafts.radar = {
-        ...drafts.radar,
-        ...rawRadar,
-        mode:
-          rawRadar.mode === 'interference'
-            ? 'fresnel'
-            : ((rawRadar.mode as typeof drafts.radar.mode | undefined) ?? drafts.radar.mode),
-      };
-      this.doc = {
-        ...base,
-        ...parsed,
-        params: {
-          globe: { ...drafts.globe, ...(parsed.params.globe ?? {}) },
-          tunnel: { ...drafts.tunnel, ...(parsed.params.tunnel ?? {}) },
-          mesh: { ...drafts.mesh, ...(parsed.params.mesh ?? {}) },
-          signal: { ...drafts.signal, ...(parsed.params.signal ?? {}) },
-          radar: normalizedRadar,
-          vortex: { ...drafts.vortex, ...(parsed.params.vortex ?? {}) },
-          trail: { ...drafts.trail, ...(parsed.params.trail ?? {}) },
-          sigil: { ...drafts.sigil, ...(parsed.params.sigil ?? {}) },
-        },
-      };
-      this.renderAll();
-      this.pushHistorySnapshot();
-      showBenchToast(`LOADED ${file.name.toUpperCase()}`, { tone: 'signal' });
+      next = normalizeGeometerDoc(JSON.parse(await file.text()));
     } catch {
       showBenchToast('FAILED TO PARSE RECIPE .JSON', { tone: 'warn' });
+      return;
     }
+    if (!next) {
+      showBenchToast('INVALID GEOMETER RECIPE', { tone: 'warn' });
+      return;
+    }
+    this.doc = next;
+    this.renderAll();
+    this.pushHistorySnapshot();
+    showBenchToast(`LOADED ${file.name.toUpperCase()}`, { tone: 'signal' });
   }
 
   private async handleCopySvg(): Promise<void> {
@@ -1921,6 +1885,9 @@ export class GeometerApp {
     }
 
     if (asset.blob) {
+      const prevTransparentGround = this.refUnderlay
+        ? this.refUnderlay.prevTransparentGround
+        : this.doc.transparentGround;
       if (this.refUnderlay?.url.startsWith('blob:')) {
         URL.revokeObjectURL(this.refUnderlay.url);
       }
@@ -1929,6 +1896,7 @@ export class GeometerApp {
         label: asset.label,
         visible: true,
         opacity: 0.42,
+        prevTransparentGround,
       };
       this.doc.transparentGround = true;
       this.openSections.recipe = true;

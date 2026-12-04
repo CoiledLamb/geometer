@@ -61,6 +61,33 @@ function buildSubdividedIcosphere(subdiv: number): { verts: Vec3[]; faces: [numb
   return { verts, faces };
 }
 
+/**
+ * Centers the projected surface on (cx, cy) and shrinks it (never enlarges) to fit the
+ * plate's inner box. Points are shared by faces/paths, so mutating them updates everything.
+ */
+function fitPointsToPlate(pts: Vec2[], cx: number, cy: number, halfW: number, halfH: number): void {
+  if (pts.length === 0) return;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const bw = maxX - minX;
+  const bh = maxY - minY;
+  const k = Math.min(1, bw > 0 ? (halfW * 2) / bw : 1, bh > 0 ? (halfH * 2) / bh : 1);
+  const mx = (minX + maxX) * 0.5;
+  const my = (minY + maxY) * 0.5;
+  for (const p of pts) {
+    p.x = cx + (p.x - mx) * k;
+    p.y = cy + (p.y - my) * k;
+  }
+}
+
 function faceToD(pts: Vec2[]): string {
   if (pts.length === 4) return quadToD(pts[0], pts[1], pts[2], pts[3]);
   return polylineToD(pts, true);
@@ -84,17 +111,19 @@ export function generateMesh(params: MeshParams, ctx: GeneratorContext): Generat
   const freq = params.frequency;
   const twist = params.twist;
 
+  // Every projected point is kept so the finished surface can be shrunk to fit the plate
+  // (terrain and ribbon can otherwise run past the margin and get clipped at the edge).
+  const projectedPts: Vec2[] = [];
   const project = (v: Vec3, scaleR: number): { p: Vec2; z: number } => {
     const r = rotateXYZ(v, rx, ry, 0);
     const camDist = 4.2;
     const persp = camDist / (camDist - r.z);
-    return {
-      p: {
-        x: cx + r.x * scaleR * persp,
-        y: cy + r.y * scaleR * persp,
-      },
-      z: r.z,
+    const p = {
+      x: cx + r.x * scaleR * persp,
+      y: cy + r.y * scaleR * persp,
     };
+    projectedPts.push(p);
+    return { p, z: r.z };
   };
 
   const faces: ProjectedFace[] = [];
@@ -355,6 +384,8 @@ export function generateMesh(params: MeshParams, ctx: GeneratorContext): Generat
     const band = projected.filter((_, idx) => idx < 12).map((p) => p.p);
     peakRidge = band;
   }
+
+  fitPointsToPlate(projectedPts, cx, cy, ctx.innerW * 0.5, ctx.innerH * 0.5);
 
   if (params.fillMode === 'wireframe') {
     for (const rp of rowPaths) {
