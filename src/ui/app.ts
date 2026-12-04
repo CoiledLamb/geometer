@@ -2018,6 +2018,13 @@ export class GeometerApp {
   }
 
   private applyIncomingBenchAsset(asset: BenchAsset): void {
+    // Arrivals never overwrite: an image only becomes a reference underlay and leaves the
+    // plate's format and palette alone. Only an arrival with no image adopts them.
+    if (asset.blob) this.applyIncomingUnderlay(asset.blob, asset.label);
+    else this.adoptIncomingStyle(asset);
+  }
+
+  private adoptIncomingStyle(asset: BenchAsset): void {
     if (asset.formatId && asset.formatId !== 'custom' && ASPECT_SPECS.some((a) => a.id === asset.formatId)) {
       this.doc.aspect = asset.formatId;
     }
@@ -2031,26 +2038,27 @@ export class GeometerApp {
         this.syncPaletteEditor();
       }
     }
+    this.renderAll();
+  }
 
-    if (asset.blob) {
-      const prevTransparentGround = this.refUnderlay
-        ? this.refUnderlay.prevTransparentGround
-        : this.doc.transparentGround;
-      if (this.refUnderlay?.url.startsWith('blob:')) {
-        URL.revokeObjectURL(this.refUnderlay.url);
-      }
-      this.refUnderlay = {
-        url: URL.createObjectURL(asset.blob),
-        label: asset.label,
-        visible: true,
-        opacity: 0.42,
-        prevTransparentGround,
-      };
-      this.doc.transparentGround = true;
-      this.openSections.recipe = true;
-      this.renderAll();
-      showBenchToast(`LOADED "${asset.label}" AS REFERENCE UNDERLAY`, { tone: 'signal' });
+  private applyIncomingUnderlay(blob: Blob, label: string): void {
+    const prevTransparentGround = this.refUnderlay
+      ? this.refUnderlay.prevTransparentGround
+      : this.doc.transparentGround;
+    if (this.refUnderlay?.url.startsWith('blob:')) {
+      URL.revokeObjectURL(this.refUnderlay.url);
     }
+    this.refUnderlay = {
+      url: URL.createObjectURL(blob),
+      label,
+      visible: true,
+      opacity: 0.42,
+      prevTransparentGround,
+    };
+    this.doc.transparentGround = true;
+    this.openSections.recipe = true;
+    this.renderAll();
+    showBenchToast(`LOADED "${label}" AS REFERENCE UNDERLAY`, { tone: 'signal' });
   }
 
   private async pushToSibling(target: BenchAppId): Promise<void> {
