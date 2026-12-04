@@ -25,7 +25,8 @@ function renderBauhausTile(
   flipX: boolean,
   flipY: boolean,
   fill: string,
-  sw: number
+  sw: number,
+  spotDetail?: string
 ): string {
   if (kind === 'empty') return '';
   const cx = x + s * 0.5;
@@ -40,6 +41,7 @@ function renderBauhausTile(
     xformParts.push(`rotate(${(rotQuad % 4) * 90} ${f(cx)} ${f(cy)})`);
   }
   const rot = xformParts.length > 0 ? `transform="${xformParts.join(' ')}"` : '';
+  const detailFill = spotDetail ?? fill;
 
   switch (kind) {
     case 'solid':
@@ -55,15 +57,14 @@ function renderBauhausTile(
     case 'triangle':
       return `<path ${rot} d="M${f(x)} ${f(y)}L${f(x + s)} ${f(y)}L${f(x)} ${f(y + s)}Z" fill="${fill}"/>`;
     case 'diag-slash':
-      return `<path ${rot} d="M${f(x)} ${f(y + s * 0.62)}L${f(x + s * 0.62)} ${f(y)}H${f(
+      return `<g ${rot}><path d="M${f(x)} ${f(y + s * 0.62)}L${f(x + s * 0.62)} ${f(y)}H${f(
         x + s
-      )}L${f(x)} ${f(y + s)}Z M${f(x + s * 0.62)} ${f(y + s)}L${f(x + s)} ${f(
-        y + s * 0.62
-      )}V${f(y + s)}Z" fill="${fill}"/>`;
+      )}L${f(x)} ${f(y + s)}Z" fill="${fill}"/><path d="M${f(x + s * 0.62)} ${f(y + s)}L${f(
+        x + s
+      )} ${f(y + s * 0.62)}V${f(y + s)}Z" fill="${detailFill}"/></g>`;
     case 'disc':
       return `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(s * 0.48)}" fill="${fill}"/>`;
     case 'astroid-cut': {
-      // Square with 4-corner concave astroid cutout (iconic Yellow #1 R4C1 / #3 R3C4!)
       const r = s * 0.5;
       return `<path d="M${f(x)} ${f(y)}H${f(x + s)}V${f(y + s)}H${f(x)}Z M${f(cx)} ${f(
         y
@@ -74,7 +75,6 @@ function renderBauhausTile(
       )}Z" fill="${fill}" fill-rule="evenodd"/>`;
     }
     case 'eye': {
-      // Bauhaus eye-in-square (Yellow #1 R2C4)
       const r = s * 0.5;
       return `<g ${rot}><path d="M${f(x)} ${f(y)}H${f(x + s)}V${f(cy)}A${f(r)} ${f(
         r
@@ -82,10 +82,9 @@ function renderBauhausTile(
         r
       )} 0 0 1 ${f(x)} ${f(cy)}Z" fill="${fill}"/><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(
         s * 0.19
-      )}" fill="${fill}"/></g>`;
+      )}" fill="${detailFill}"/></g>`;
     }
     case 'hourglass': {
-      // Inverted arch hourglass (Yellow #3 R1C3 / #4 R4C4)
       const r = s * 0.5;
       return `<path ${rot} d="M${f(x)} ${f(y)}H${f(x + s)}A${f(r)} ${f(r)} 0 0 1 ${f(cx)} ${f(
         cy
@@ -101,7 +100,7 @@ function renderBauhausTile(
         x + s * 0.28
       )}" y="${f(y + s * 0.28)}" width="${f(s * 0.44)}" height="${f(
         s * 0.44
-      )}" fill="${fill}"/></g>`;
+      )}" fill="${detailFill}"/></g>`;
     }
     case 'pill': {
       const r = s * 0.25;
@@ -129,12 +128,45 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
   const roundness = clamp(params.roundness, 0, 1);
 
   if (params.mode === 'bauhaus-grid') {
-    const n = Math.max(2, Math.min(8, Math.round(params.gridSize)));
-    const gapPx = Math.max(0, params.gap * (boxSize / n) * 0.25);
-    const cellS = (boxSize - gapPx * (n - 1)) / n;
-
+    const n = Math.max(1, Math.min(8, Math.round(params.gridSize)));
     const angularPool: TileKind[] = ['triangle', 'diag-slash', 'solid', 'concentric', 'hourglass'];
     const curvedPool: TileKind[] = ['quarter-arc', 'half-arch', 'disc', 'astroid-cut', 'eye', 'pill'];
+
+    if (n === 1) {
+      // Single bold Bauhaus primitive — never empty!
+      const k: TileKind =
+        params.singleTile !== 'auto'
+          ? params.singleTile
+          : rng.next() < roundness
+          ? rng.pick(curvedPool)
+          : rng.pick(angularPool);
+      const rot = params.singleTile !== 'auto' ? params.singleRot : rng.int(0, 3);
+      const hasMultiDetail = k === 'eye' || k === 'concentric' || k === 'diag-slash';
+      const svgEl = renderBauhausTile(
+        k,
+        x0,
+        y0,
+        boxSize,
+        rot,
+        false,
+        false,
+        colors.ink,
+        sw,
+        params.accentTiles && hasMultiDetail ? colors.spot : undefined
+      );
+      if (svgEl) primary.push(svgEl);
+      return {
+        defs,
+        grid,
+        primary,
+        accent,
+        reticle,
+        metaLabel: `BAUHAUS 1×1 ${k.toUpperCase()}`,
+      };
+    }
+
+    const gapPx = Math.max(0, params.gap * (boxSize / n) * 0.25);
+    const cellS = (boxSize - gapPx * (n - 1)) / n;
 
     const pickTile = (): TileKind => {
       if (rng.next() > density) return 'empty';

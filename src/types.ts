@@ -124,6 +124,20 @@ export interface SigilParams {
     | 'maze'
     | 'eclipse';
   waveStyle: 'auto' | 'sawtooth' | 'offset-bars' | 'chevron' | 'barcode';
+  singleTile:
+    | 'auto'
+    | 'quarter-arc'
+    | 'half-arch'
+    | 'triangle'
+    | 'diag-slash'
+    | 'eye'
+    | 'hourglass'
+    | 'astroid-cut'
+    | 'concentric'
+    | 'disc'
+    | 'pill'
+    | 'solid';
+  singleRot: number;
   symmetry: 'quad' | 'mirror-x' | 'rotational' | 'free';
   gridSize: number;
   density: number;

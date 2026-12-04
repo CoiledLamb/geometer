@@ -105,6 +105,8 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       mode: 'bauhaus-grid',
       stampStyle: 'auto',
       waveStyle: 'auto',
+      singleTile: 'auto',
+      singleRot: 0,
       symmetry: 'quad',
       gridSize: 3,
       density: 0.82,
@@ -986,11 +988,17 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
     };
   } else {
     const syms: SigilParams['symmetry'][] = ['quad', 'mirror-x', 'rotational', 'free'];
+    const isSingle = doc.params.sigil.mode === 'bauhaus-grid' && doc.params.sigil.gridSize === 1;
     doc.params.sigil = {
       ...doc.params.sigil,
       mode: doc.params.sigil.mode,
       symmetry: rng.pick(syms),
-      gridSize: doc.params.sigil.mode === 'cellular' ? rng.int(4, 7) : rng.int(2, 5),
+      singleRot: rng.int(0, 3),
+      gridSize: isSingle
+        ? 1
+        : doc.params.sigil.mode === 'cellular'
+        ? rng.int(4, 7)
+        : rng.int(2, 5),
       density: Math.round(rng.range(0.52, 0.88) * 100) / 100,
       roundness: Math.round(rng.range(0, 1) * 100) / 100,
       gap: rng.next() < 0.45 ? 0 : Math.round(rng.range(0.04, 0.14) * 100) / 100,

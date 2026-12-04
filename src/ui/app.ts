@@ -1087,15 +1087,50 @@ export class GeometerApp {
 
     // SIGIL
     const p = this.doc.params.sigil;
+    const isBauhaus = p.mode === 'bauhaus-grid';
+    const isSingle = isBauhaus && Math.round(p.gridSize) === 1;
     const isStamp = p.mode === 'negative-stamp';
     const isWave = p.mode === 'wave-block';
+    const minGrid = isBauhaus ? 1 : 2;
     return `
       <div class="seg-grid c2">
-        <button type="button" class="seg-opt ${p.mode === 'bauhaus-grid' ? 'active' : ''}" data-sigil-mode="bauhaus-grid">BAUHAUS GRID</button>
-        <button type="button" class="seg-opt ${p.mode === 'negative-stamp' ? 'active' : ''}" data-sigil-mode="negative-stamp">SWISS STAMP</button>
-        <button type="button" class="seg-opt ${p.mode === 'wave-block' ? 'active' : ''}" data-sigil-mode="wave-block">WAVE BLOCK</button>
+        <button type="button" class="seg-opt ${isBauhaus ? 'active' : ''}" data-sigil-mode="bauhaus-grid">BAUHAUS GRID</button>
+        <button type="button" class="seg-opt ${isStamp ? 'active' : ''}" data-sigil-mode="negative-stamp">SWISS STAMP</button>
+        <button type="button" class="seg-opt ${isWave ? 'active' : ''}" data-sigil-mode="wave-block">WAVE BLOCK</button>
         <button type="button" class="seg-opt ${p.mode === 'cellular' ? 'active' : ''}" data-sigil-mode="cellular">CELLULAR</button>
       </div>
+      ${
+        isSingle
+          ? `
+          <div class="param-top"><span>TILE SHAPE</span></div>
+          <div class="seg-grid">
+            <button type="button" class="seg-opt ${p.singleTile === 'auto' ? 'active' : ''}" data-sigil-tile="auto">AUTO</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'quarter-arc' ? 'active' : ''}" data-sigil-tile="quarter-arc">ARC</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'half-arch' ? 'active' : ''}" data-sigil-tile="half-arch">ARCH</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'eye' ? 'active' : ''}" data-sigil-tile="eye">EYE</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'hourglass' ? 'active' : ''}" data-sigil-tile="hourglass">HOURGLS</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'astroid-cut' ? 'active' : ''}" data-sigil-tile="astroid-cut">ASTROID</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'diag-slash' ? 'active' : ''}" data-sigil-tile="diag-slash">SLASH</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'triangle' ? 'active' : ''}" data-sigil-tile="triangle">TRI</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'concentric' ? 'active' : ''}" data-sigil-tile="concentric">FRAME</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'disc' ? 'active' : ''}" data-sigil-tile="disc">DISC</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'pill' ? 'active' : ''}" data-sigil-tile="pill">PILL</button>
+            <button type="button" class="seg-opt ${p.singleTile === 'solid' ? 'active' : ''}" data-sigil-tile="solid">BLOCK</button>
+          </div>
+          ${
+            p.singleTile !== 'auto'
+              ? `
+              <div class="param-top"><span>ROTATION</span></div>
+              <div class="seg-grid c4">
+                <button type="button" class="seg-opt ${p.singleRot === 0 ? 'active' : ''}" data-sigil-rot="0">0°</button>
+                <button type="button" class="seg-opt ${p.singleRot === 1 ? 'active' : ''}" data-sigil-rot="1">90°</button>
+                <button type="button" class="seg-opt ${p.singleRot === 2 ? 'active' : ''}" data-sigil-rot="2">180°</button>
+                <button type="button" class="seg-opt ${p.singleRot === 3 ? 'active' : ''}" data-sigil-rot="3">270°</button>
+              </div>`
+              : ''
+          }`
+          : ''
+      }
       ${
         isStamp
           ? `
@@ -1127,7 +1162,7 @@ export class GeometerApp {
           : ''
       }
       ${
-        !isStamp
+        !isStamp && !isSingle
           ? `
           <div class="param-top"><span>SYMMETRY</span></div>
           <div class="seg-grid c4">
@@ -1138,11 +1173,11 @@ export class GeometerApp {
           </div>`
           : ''
       }
-      ${renderSliderHtml({ id: 'sg-grid', label: p.mode === 'cellular' ? 'MATRIX ORDER' : p.mode === 'wave-block' ? 'BANDS / TEETH' : 'GRID SIZE', value: p.gridSize, min: 2, max: 7, hardMin: 2, hardMax: 12, step: 1 })}
-      ${renderSliderHtml({ id: 'sg-dens', label: 'INK DENSITY', value: p.density, min: 0.2, max: 0.95, hardMin: 0.1, hardMax: 1.0, step: 0.02, decimals: 2 })}
-      ${renderSliderHtml({ id: 'sg-round', label: p.mode === 'bauhaus-grid' ? 'CURVE / ANGLE MIX' : p.mode === 'wave-block' ? 'SINE / SAWTOOTH' : 'ROUNDNESS', value: p.roundness, min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 })}
-      ${!isStamp ? renderSliderHtml({ id: 'sg-gap', label: 'TILE GUTTER', value: p.gap, min: 0, max: 0.35, hardMin: 0, hardMax: 0.6, step: 0.01, decimals: 2 }) : ''}
-      ${renderToggleHtml('sg-accent', 'SPOT ACCENT TILES', p.accentTiles)}
+      ${renderSliderHtml({ id: 'sg-grid', label: p.mode === 'cellular' ? 'MATRIX ORDER' : p.mode === 'wave-block' ? 'BANDS / TEETH' : 'GRID SIZE', value: p.gridSize, min: minGrid, max: 7, hardMin: minGrid, hardMax: 12, step: 1 })}
+      ${!isSingle ? renderSliderHtml({ id: 'sg-dens', label: 'INK DENSITY', value: p.density, min: 0.2, max: 0.95, hardMin: 0.1, hardMax: 1.0, step: 0.02, decimals: 2 }) : ''}
+      ${!isSingle || p.singleTile === 'auto' ? renderSliderHtml({ id: 'sg-round', label: isBauhaus ? 'CURVE / ANGLE MIX' : isWave ? 'SINE / SAWTOOTH' : 'ROUNDNESS', value: p.roundness, min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 }) : ''}
+      ${!isStamp && !isSingle ? renderSliderHtml({ id: 'sg-gap', label: 'TILE GUTTER', value: p.gap, min: 0, max: 0.35, hardMin: 0, hardMax: 0.6, step: 0.01, decimals: 2 }) : ''}
+      ${renderToggleHtml('sg-accent', isSingle ? 'SPOT DETAIL ACCENT' : 'SPOT ACCENT TILES', p.accentTiles)}
       ${this.renderPresetStrip('sigil')}
     `;
   }
@@ -1449,7 +1484,31 @@ export class GeometerApp {
           commit();
         });
       });
-      bindSlider(this.inspectorEl, { id: 'sg-grid', min: 2, max: 7, hardMin: 2, hardMax: 12, step: 1 }, (v) => { p.gridSize = Math.round(v); live(); }, commit);
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-tile]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.singleTile = b.dataset.sigilTile as typeof p.singleTile;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-rot]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.singleRot = Number(b.dataset.sigilRot);
+          this.renderAll();
+          commit();
+        });
+      });
+      const minGrid = p.mode === 'bauhaus-grid' ? 1 : 2;
+      bindSlider(this.inspectorEl, { id: 'sg-grid', min: minGrid, max: 7, hardMin: minGrid, hardMax: 12, step: 1 }, (v) => {
+        const wasSingle = p.mode === 'bauhaus-grid' && Math.round(p.gridSize) === 1;
+        p.gridSize = Math.round(v);
+        const nowSingle = p.mode === 'bauhaus-grid' && p.gridSize === 1;
+        if (wasSingle !== nowSingle) {
+          this.renderAll();
+        } else {
+          live();
+        }
+      }, commit);
       bindSlider(this.inspectorEl, { id: 'sg-dens', min: 0.2, max: 0.95, hardMin: 0.1, hardMax: 1.0, step: 0.02, decimals: 2 }, (v) => { p.density = v; live(); }, commit);
       bindSlider(this.inspectorEl, { id: 'sg-round', min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 }, (v) => { p.roundness = v; live(); }, commit);
       bindSlider(this.inspectorEl, { id: 'sg-gap', min: 0, max: 0.35, hardMin: 0, hardMax: 0.6, step: 0.01, decimals: 2 }, (v) => { p.gap = v; live(); }, commit);
