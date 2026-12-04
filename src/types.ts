@@ -9,7 +9,8 @@ export type GeneratorId =
   | 'radar'
   | 'vortex'
   | 'trail'
-  | 'sigil';
+  | 'sigil'
+  | 'glyph';
 
 export type AspectPresetId = Exclude<BenchFormatId, 'custom'> | '3:4';
 
@@ -151,6 +152,25 @@ export interface SigilParams {
   accentTiles: boolean;
 }
 
+export interface GlyphParams {
+  mode: 'sparkle' | 'star' | 'burst' | 'asterisk' | 'flower' | 'pinwheel' | 'orbit' | 'cluster';
+  style: 'solid' | 'outline' | 'echo';
+  /** Tips / rays / petals / blades / orbits. */
+  points: number;
+  /** Pinch: inner radius for stars, ray width for asterisks, petal width, orbit flatness. */
+  inner: number;
+  /** Softness: sparkle concavity, rounded corners and tips, petal fullness. */
+  curve: number;
+  twist: number;
+  /** Seed-driven irregularity: burst spikes, cluster satellites, how far grid cells wander. */
+  jitter: number;
+  echoes: number;
+  /** 1 = a single glyph; 2–6 = an icon sheet of siblings. */
+  gridSize: number;
+  mixModes: boolean;
+  accentCore: boolean;
+}
+
 export interface GeneratorDraftMap {
   globe: GlobeParams;
   tunnel: TunnelParams;
@@ -160,6 +180,7 @@ export interface GeneratorDraftMap {
   vortex: VortexParams;
   trail: TrailParams;
   sigil: SigilParams;
+  glyph: GlyphParams;
 }
 
 export interface GeometerDocument {
@@ -236,4 +257,5 @@ export const GENERATOR_LIST: GeneratorMeta[] = [
   { id: 'vortex', code: '06', label: 'VORTEX', summary: 'Op-art spirals, rosettes, knots & emblems' },
   { id: 'trail', code: '07', label: 'TRAIL', summary: 'Stacked slice extrusions & spine-blend ribbons' },
   { id: 'sigil', code: '08', label: 'SIGIL', summary: 'Swiss/Bauhaus modular marks & cellular pixel badges' },
+  { id: 'glyph', code: '09', label: 'GLYPH', summary: 'Sparkles, stars, bursts, asterisks, petals & icon sheets' },
 ];
