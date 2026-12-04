@@ -200,7 +200,9 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
 
   if (params.mode === 'rosette') {
     // GUILLOCHÉ ROSETTE / SPIROGRAPH / TWISTED KINETIC BLADE RING
-    const subStyle = rng.int(0, 2);
+    const rosIds = ['spirograph', 'blades', 'shells'] as const;
+    const explicitRos = rosIds.indexOf(params.rosetteStyle as (typeof rosIds)[number]);
+    const subStyle = explicitRos >= 0 ? explicitRos : rng.int(0, 2);
     if (subStyle === 0) {
       // Spirograph orbital ellipse wreath (Orange/White R3C6, R5C7)
       const loops = Math.max(6, sectors);
@@ -282,12 +284,15 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
   }
 
   if (params.mode === 'knot') {
-    // INTERLOCKING (p, q) TORUS KNOT WEAVE (Orange/White R2C5, R2C6, R3C3, R5C1)
-    const p = Math.max(2, Math.min(9, Math.round(sectors / 4)));
-    let q = Math.max(3, Math.min(11, Math.round(tiers / 2)));
+    // INTERLOCKING (p, q) TORUS KNOT WEAVE — exact integer P/Q & smooth continuous depth strands!
+    const p = Math.max(2, Math.min(12, Math.round(params.knotP)));
+    let q = Math.max(2, Math.min(15, Math.round(params.knotQ)));
     if (p === q) q += 1;
 
-    const totalSegs = 220;
+    // Sample high-resolution continuous curve, split cleanly at depth half-waves (2*q smooth arcs!)
+    const arcCount = Math.max(8, q * 2);
+    const ptsPerArc = 26;
+    const totalSegs = arcCount * ptsPerArc;
     const ribbonW = Math.max(sw * 4.5, rMax * (0.055 + params.duty * 0.08));
     const haloW = ribbonW + sw * 4.2;
     const R = rMax * 0.56;
@@ -304,75 +309,68 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       };
     };
 
-    interface KnotChunk {
+    interface KnotStrand {
       z: number;
       d: string;
-      idx: number;
+      dHalo: string;
     }
 
-    const chunks: KnotChunk[] = [];
-    const stride = 2;
-    for (let i = 0; i < totalSegs; i += stride) {
+    const strands: KnotStrand[] = [];
+    for (let aIdx = 0; aIdx < arcCount; aIdx++) {
+      const startI = aIdx * ptsPerArc;
       const pts: Vec2[] = [];
+      const haloPts: Vec2[] = [];
       let zSum = 0;
-      const count = stride + 2;
-      for (let k = 0; k < count; k++) {
-        const t = ((i + k) / totalSegs) * Math.PI * 2;
+      // Slight 1-sample overlap on ribbon for silky joins, trimmed 1 sample on halo so butt caps never notch
+      for (let k = -1; k <= ptsPerArc + 1; k++) {
+        const t = ((startI + k + totalSegs) % totalSegs) / totalSegs * Math.PI * 2;
         const pt = knotPt(t);
         pts.push({ x: pt.x, y: pt.y });
-        zSum += pt.z;
+        if (k >= 0 && k <= ptsPerArc) {
+          haloPts.push({ x: pt.x, y: pt.y });
+          zSum += pt.z;
+        }
       }
-      chunks.push({
-        z: zSum / count,
+      strands.push({
+        z: zSum / (ptsPerArc + 1),
         d: polylineToD(pts),
-        idx: i,
+        dHalo: polylineToD(haloPts),
       });
     }
-    chunks.sort((a, b) => a.z - b.z);
+    strands.sort((a, b) => a.z - b.z);
 
     if (colors.paper !== null) {
-      // Opaque paper ground: crisp casing halo + ink ribbon + inner double-line core
       const paperBack = colors.paper;
-      for (const ch of chunks) {
+      for (const st of strands) {
         primary.push(
-          `<path d="${ch.d}" fill="none" stroke="${paperBack}" stroke-width="${f(
+          `<path d="${st.dHalo}" fill="none" stroke="${paperBack}" stroke-width="${f(
             haloW
           )}" stroke-linecap="butt" stroke-linejoin="round"/>`,
-          `<path d="${ch.d}" fill="none" stroke="${colors.ink}" stroke-width="${f(
+          `<path d="${st.d}" fill="none" stroke="${colors.ink}" stroke-width="${f(
             ribbonW
           )}" stroke-linecap="round" stroke-linejoin="round"/>`,
-          `<path d="${ch.d}" fill="none" stroke="${
-            params.accentBand && ch.z > 0.35 ? colors.spot : paperBack
+          `<path d="${st.d}" fill="none" stroke="${
+            params.accentBand && st.z > 0.25 ? colors.spot : paperBack
           }" stroke-width="${f(Math.max(1.2, ribbonW - sw * 2.4))}" stroke-linecap="round" stroke-linejoin="round"/>`
         );
       }
     } else {
-      // Alpha ground: split depth-sorted chunks into 8 bands with SVG <mask> knockouts!
-      const bandCount = 8;
-      const bands: KnotChunk[][] = Array.from({ length: bandCount }, () => []);
-      for (let i = 0; i < chunks.length; i++) {
-        const b = Math.min(bandCount - 1, Math.floor((i / chunks.length) * bandCount));
-        bands[b].push(chunks[i]);
-      }
-      const bandHaloPaths = bands.map((band) => band.map((ch) => ch.d).join(' '));
-      for (let b = 0; b < bandCount; b++) {
-        const band = bands[b];
-        if (!band.length) continue;
-        const ribbonSvg = band
-          .map(
-            (ch) =>
-              `<path d="${ch.d}" fill="none" stroke="${
-                params.accentBand && ch.z > 0.35 ? colors.spot : colors.ink
-              }" stroke-width="${f(ribbonW * 0.78)}" stroke-linecap="round" stroke-linejoin="round"/>`
-          )
-          .join('');
-        if (b < bandCount - 1) {
-          const maskId = `geo-knot-occ-${b}`;
-          const nearer = bandHaloPaths.slice(b + 1).filter(Boolean).join(' ');
+      // Exact per-strand SVG <mask> knockouts on transparent alpha ground
+      for (let i = 0; i < strands.length; i++) {
+        const st = strands[i];
+        const ribbonSvg = `<path d="${st.d}" fill="none" stroke="${
+          params.accentBand && st.z > 0.25 ? colors.spot : colors.ink
+        }" stroke-width="${f(ribbonW * 0.78)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        if (i < strands.length - 1) {
+          const maskId = `geo-knot-occ-${i}`;
+          const nearer = strands
+            .slice(i + 1)
+            .map((n) => n.dHalo)
+            .join(' ');
           defs.push(
             `<mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${width}" height="${height}" fill="white"/><path d="${nearer}" fill="none" stroke="black" stroke-width="${f(
               haloW
-            )}" stroke-linecap="round" stroke-linejoin="round"/></mask>`
+            )}" stroke-linecap="butt" stroke-linejoin="round"/></mask>`
           );
           primary.push(`<g mask="url(#${maskId})">${ribbonSvg}</g>`);
         } else {
@@ -392,7 +390,9 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
   const sym = Math.max(3, Math.min(12, Math.round(sectors / 2)));
   const stepA = (Math.PI * 2) / sym;
   const rotOff = twistRad * 0.5;
-  const archetype = rng.int(0, 3);
+  const embIds = ['eclipse', 'turret', 'hatched', 'monolith'] as const;
+  const explicitEmb = embIds.indexOf(params.emblemStyle as (typeof embIds)[number]);
+  const archetype = explicitEmb >= 0 ? explicitEmb : rng.int(0, 3);
   const archNames = ['ECLIPSE STAMP', 'TURRET SEAL', 'HATCHED BADGE', 'MONOLITH RING'];
 
   if (archetype === 0) {

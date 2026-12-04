@@ -993,6 +993,8 @@ export class GeometerApp {
     if (id === 'vortex') {
       const p = this.doc.params.vortex;
       const isKnot = p.mode === 'knot';
+      const isRosette = p.mode === 'rosette';
+      const isEmblem = p.mode === 'emblem';
       return `
         <div class="seg-grid">
           <button type="button" class="seg-opt ${p.mode === 'spiral-checker' ? 'active' : ''}" data-vor-mode="spiral-checker">SPIRAL</button>
@@ -1003,8 +1005,40 @@ export class GeometerApp {
           <button type="button" class="seg-opt ${p.mode === 'knot' ? 'active' : ''}" data-vor-mode="knot">TORUS KNOT</button>
           <button type="button" class="seg-opt ${p.mode === 'emblem' ? 'active' : ''}" data-vor-mode="emblem">EMBLEM STAMP</button>
         </div>
-        ${renderSliderHtml({ id: 'v-sectors', label: isKnot ? 'KNOT LOBES (P)' : p.mode === 'emblem' ? 'SYMMETRY ORDER' : 'RADIAL SECTORS', value: p.sectors, min: 6, max: 48, hardMin: 4, hardMax: 96, step: 2 })}
-        ${renderSliderHtml({ id: 'v-tiers', label: isKnot ? 'WEAVE CROSSINGS (Q)' : 'CONCENTRIC TIERS', value: p.tiers, min: 4, max: 24, hardMin: 2, hardMax: 48, step: 1 })}
+        ${
+          isRosette
+            ? `
+            <div class="param-top"><span>ROSETTE STYLE</span></div>
+            <div class="seg-grid c4">
+              <button type="button" class="seg-opt ${p.rosetteStyle === 'auto' ? 'active' : ''}" data-vor-ros="auto">AUTO</button>
+              <button type="button" class="seg-opt ${p.rosetteStyle === 'spirograph' ? 'active' : ''}" data-vor-ros="spirograph">SPIRO</button>
+              <button type="button" class="seg-opt ${p.rosetteStyle === 'blades' ? 'active' : ''}" data-vor-ros="blades">BLADES</button>
+              <button type="button" class="seg-opt ${p.rosetteStyle === 'shells' ? 'active' : ''}" data-vor-ros="shells">SHELLS</button>
+            </div>`
+            : ''
+        }
+        ${
+          isEmblem
+            ? `
+            <div class="param-top"><span>EMBLEM ARCHETYPE</span></div>
+            <div class="seg-grid c5">
+              <button type="button" class="seg-opt ${p.emblemStyle === 'auto' ? 'active' : ''}" data-vor-emb="auto">AUTO</button>
+              <button type="button" class="seg-opt ${p.emblemStyle === 'eclipse' ? 'active' : ''}" data-vor-emb="eclipse">ECLIPSE</button>
+              <button type="button" class="seg-opt ${p.emblemStyle === 'turret' ? 'active' : ''}" data-vor-emb="turret">TURRET</button>
+              <button type="button" class="seg-opt ${p.emblemStyle === 'hatched' ? 'active' : ''}" data-vor-emb="hatched">HATCH</button>
+              <button type="button" class="seg-opt ${p.emblemStyle === 'monolith' ? 'active' : ''}" data-vor-emb="monolith">MONO</button>
+            </div>`
+            : ''
+        }
+        ${
+          isKnot
+            ? `
+            ${renderSliderHtml({ id: 'v-knotp', label: 'KNOT LOBES (P)', value: p.knotP, min: 2, max: 9, hardMin: 2, hardMax: 12, step: 1 })}
+            ${renderSliderHtml({ id: 'v-knotq', label: 'WEAVE CROSSINGS (Q)', value: p.knotQ, min: 2, max: 11, hardMin: 2, hardMax: 15, step: 1 })}`
+            : `
+            ${renderSliderHtml({ id: 'v-sectors', label: isEmblem ? 'SYMMETRY ORDER' : 'RADIAL SECTORS', value: p.sectors, min: 6, max: 48, hardMin: 4, hardMax: 96, step: 2 })}
+            ${renderSliderHtml({ id: 'v-tiers', label: 'CONCENTRIC TIERS', value: p.tiers, min: 4, max: 24, hardMin: 2, hardMax: 48, step: 1 })}`
+        }
         ${renderSliderHtml({ id: 'v-twist', label: isKnot ? 'KNOT ROTATION' : 'SPIRAL TWIST', value: p.twist, min: -180, max: 180, hardMin: -540, hardMax: 540, step: 1, unit: '°' })}
         ${renderSliderHtml({ id: 'v-duty', label: isKnot ? 'RIBBON WIDTH' : 'FILL DUTY / TAPER', value: p.duty, min: 0.15, max: 0.85, hardMin: 0.05, hardMax: 0.98, step: 0.01, decimals: 2 })}
         ${!isKnot ? renderSliderHtml({ id: 'v-core', label: 'CORE APERTURE', value: p.coreRatio, min: 0.02, max: 0.52, hardMin: 0.01, hardMax: 0.75, step: 0.01, decimals: 2 }) : ''}
@@ -1054,6 +1088,7 @@ export class GeometerApp {
     // SIGIL
     const p = this.doc.params.sigil;
     const isStamp = p.mode === 'negative-stamp';
+    const isWave = p.mode === 'wave-block';
     return `
       <div class="seg-grid c2">
         <button type="button" class="seg-opt ${p.mode === 'bauhaus-grid' ? 'active' : ''}" data-sigil-mode="bauhaus-grid">BAUHAUS GRID</button>
@@ -1061,6 +1096,36 @@ export class GeometerApp {
         <button type="button" class="seg-opt ${p.mode === 'wave-block' ? 'active' : ''}" data-sigil-mode="wave-block">WAVE BLOCK</button>
         <button type="button" class="seg-opt ${p.mode === 'cellular' ? 'active' : ''}" data-sigil-mode="cellular">CELLULAR</button>
       </div>
+      ${
+        isStamp
+          ? `
+          <div class="param-top"><span>STAMP MARK</span></div>
+          <div class="seg-grid">
+            <button type="button" class="seg-opt ${p.stampStyle === 'auto' ? 'active' : ''}" data-sigil-stamp="auto">AUTO</button>
+            <button type="button" class="seg-opt ${p.stampStyle === 'astroid' ? 'active' : ''}" data-sigil-stamp="astroid">ASTROID</button>
+            <button type="button" class="seg-opt ${p.stampStyle === 'utrack' ? 'active' : ''}" data-sigil-stamp="utrack">U-TRACK</button>
+            <button type="button" class="seg-opt ${p.stampStyle === 'clover' ? 'active' : ''}" data-sigil-stamp="clover">CLOVER</button>
+            <button type="button" class="seg-opt ${p.stampStyle === 'striped-disc' ? 'active' : ''}" data-sigil-stamp="striped-disc">STRIPED</button>
+            <button type="button" class="seg-opt ${p.stampStyle === 'pinwheel' ? 'active' : ''}" data-sigil-stamp="pinwheel">PINWHEEL</button>
+            <button type="button" class="seg-opt ${p.stampStyle === 'bracket' ? 'active' : ''}" data-sigil-stamp="bracket">BRACKET</button>
+            <button type="button" class="seg-opt ${p.stampStyle === 'maze' ? 'active' : ''}" data-sigil-stamp="maze">MAZE</button>
+            <button type="button" class="seg-opt ${p.stampStyle === 'eclipse' ? 'active' : ''}" data-sigil-stamp="eclipse">ECLIPSE</button>
+          </div>`
+          : ''
+      }
+      ${
+        isWave
+          ? `
+          <div class="param-top"><span>WAVE STYLE</span></div>
+          <div class="seg-grid c5">
+            <button type="button" class="seg-opt ${p.waveStyle === 'auto' ? 'active' : ''}" data-sigil-wave="auto">AUTO</button>
+            <button type="button" class="seg-opt ${p.waveStyle === 'sawtooth' ? 'active' : ''}" data-sigil-wave="sawtooth">SAW</button>
+            <button type="button" class="seg-opt ${p.waveStyle === 'offset-bars' ? 'active' : ''}" data-sigil-wave="offset-bars">BARS</button>
+            <button type="button" class="seg-opt ${p.waveStyle === 'chevron' ? 'active' : ''}" data-sigil-wave="chevron">CHEV</button>
+            <button type="button" class="seg-opt ${p.waveStyle === 'barcode' ? 'active' : ''}" data-sigil-wave="barcode">CODE</button>
+          </div>`
+          : ''
+      }
       ${
         !isStamp
           ? `
@@ -1301,6 +1366,22 @@ export class GeometerApp {
           commit();
         });
       });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-vor-ros]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.rosetteStyle = b.dataset.vorRos as typeof p.rosetteStyle;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-vor-emb]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.emblemStyle = b.dataset.vorEmb as typeof p.emblemStyle;
+          this.renderAll();
+          commit();
+        });
+      });
+      bindSlider(this.inspectorEl, { id: 'v-knotp', min: 2, max: 9, hardMin: 2, hardMax: 12, step: 1 }, (v) => { p.knotP = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'v-knotq', min: 2, max: 11, hardMin: 2, hardMax: 15, step: 1 }, (v) => { p.knotQ = Math.round(v); live(); }, commit);
       bindSlider(this.inspectorEl, { id: 'v-sectors', min: 6, max: 48, hardMin: 4, hardMax: 96, step: 2 }, (v) => { p.sectors = Math.round(v); live(); }, commit);
       bindSlider(this.inspectorEl, { id: 'v-tiers', min: 4, max: 24, hardMin: 2, hardMax: 48, step: 1 }, (v) => { p.tiers = Math.round(v); live(); }, commit);
       bindSlider(this.inspectorEl, { id: 'v-twist', min: -180, max: 180, hardMin: -540, hardMax: 540, step: 1 }, (v) => { p.twist = v; live(); }, commit);
@@ -1350,6 +1431,20 @@ export class GeometerApp {
       this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-sym]').forEach((b) => {
         b.addEventListener('click', () => {
           p.symmetry = b.dataset.sigilSym as typeof p.symmetry;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-stamp]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.stampStyle = b.dataset.sigilStamp as typeof p.stampStyle;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-wave]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.waveStyle = b.dataset.sigilWave as typeof p.waveStyle;
           this.renderAll();
           commit();
         });

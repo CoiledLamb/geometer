@@ -333,8 +333,20 @@ export function generateMesh(params: MeshParams, ctx: GeneratorContext): Generat
     }
 
     if (params.fillMode === 'wireframe') {
-      for (const fItem of faces) {
-        rowPaths.push([...fItem.pts, fItem.pts[0]]);
+      // Deduplicate shared undirected triangle edges so every interior strut renders exactly once!
+      const seen = new Set<string>();
+      for (const [a, b, c] of triIdx) {
+        const pairs: [number, number][] = [
+          [a, b],
+          [b, c],
+          [c, a],
+        ];
+        for (const [u, v] of pairs) {
+          const key = u < v ? `${u}_${v}` : `${v}_${u}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          rowPaths.push([projected[u].p, projected[v].p]);
+        }
       }
       colPaths.length = 0;
     }

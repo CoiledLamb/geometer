@@ -85,6 +85,10 @@ export interface RadarParams {
 
 export interface VortexParams {
   mode: 'spiral-checker' | 'starburst' | 'emblem' | 'rosette' | 'knot';
+  rosetteStyle: 'auto' | 'spirograph' | 'blades' | 'shells';
+  emblemStyle: 'auto' | 'eclipse' | 'turret' | 'hatched' | 'monolith';
+  knotP: number;
+  knotQ: number;
   sectors: number;
   tiers: number;
   twist: number;
@@ -109,6 +113,17 @@ export interface TrailParams {
 
 export interface SigilParams {
   mode: 'bauhaus-grid' | 'negative-stamp' | 'wave-block' | 'cellular';
+  stampStyle:
+    | 'auto'
+    | 'astroid'
+    | 'utrack'
+    | 'clover'
+    | 'striped-disc'
+    | 'pinwheel'
+    | 'bracket'
+    | 'maze'
+    | 'eclipse';
+  waveStyle: 'auto' | 'sawtooth' | 'offset-bars' | 'chevron' | 'barcode';
   symmetry: 'quad' | 'mirror-x' | 'rotational' | 'free';
   gridSize: number;
   density: number;

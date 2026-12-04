@@ -169,8 +169,8 @@ export function generateTrail(params: TrailParams, ctx: GeneratorContext): Gener
       else primary.push(el);
     }
   } else {
-    // Transparent alpha ground: cumulative SVG <mask> knockouts per slice band so zero opaque paper renders!
-    const maxMasks = Math.min(18, slices.length);
+    // Transparent alpha ground: exact per-slice cumulative SVG <mask> knockouts up to 64 slices!
+    const maxMasks = Math.min(64, slices.length);
     const bands: SliceItem[][] = Array.from({ length: maxMasks }, () => []);
     for (let i = 0; i < slices.length; i++) {
       const b = Math.min(maxMasks - 1, Math.floor((i / slices.length) * maxMasks));

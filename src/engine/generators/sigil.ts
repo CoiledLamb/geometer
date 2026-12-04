@@ -22,13 +22,24 @@ function renderBauhausTile(
   y: number,
   s: number,
   rotQuad: number,
+  flipX: boolean,
+  flipY: boolean,
   fill: string,
   sw: number
 ): string {
   if (kind === 'empty') return '';
   const cx = x + s * 0.5;
   const cy = y + s * 0.5;
-  const rot = `transform="rotate(${rotQuad * 90} ${f(cx)} ${f(cy)})"`;
+  const sx = flipX ? -1 : 1;
+  const sy = flipY ? -1 : 1;
+  const xformParts: string[] = [];
+  if (flipX || flipY) {
+    xformParts.push(`translate(${f(cx)} ${f(cy)}) scale(${sx} ${sy}) translate(${f(-cx)} ${f(-cy)})`);
+  }
+  if (rotQuad % 4 !== 0) {
+    xformParts.push(`rotate(${(rotQuad % 4) * 90} ${f(cx)} ${f(cy)})`);
+  }
+  const rot = xformParts.length > 0 ? `transform="${xformParts.join(' ')}"` : '';
 
   switch (kind) {
     case 'solid':
@@ -132,6 +143,8 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
 
     const gridKinds: TileKind[][] = Array.from({ length: n }, () => Array(n).fill('empty'));
     const gridRots: number[][] = Array.from({ length: n }, () => Array(n).fill(0));
+    const gridFlipX: boolean[][] = Array.from({ length: n }, () => Array(n).fill(false));
+    const gridFlipY: boolean[][] = Array.from({ length: n }, () => Array(n).fill(false));
     const gridSpot: boolean[][] = Array.from({ length: n }, () => Array(n).fill(false));
 
     const halfR = params.symmetry === 'quad' || params.symmetry === 'rotational' ? Math.ceil(n / 2) : n;
@@ -145,27 +158,38 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
 
         gridKinds[r][c] = k;
         gridRots[r][c] = rot;
+        gridFlipX[r][c] = false;
+        gridFlipY[r][c] = false;
         gridSpot[r][c] = spot;
 
         if (params.symmetry === 'mirror-x') {
           const mc = n - 1 - c;
           gridKinds[r][mc] = k;
-          gridRots[r][mc] = (rot + 1) % 4;
+          gridRots[r][mc] = rot;
+          gridFlipX[r][mc] = true;
+          gridFlipY[r][mc] = false;
           gridSpot[r][mc] = spot;
         } else if (params.symmetry === 'quad') {
           const mr = n - 1 - r;
           const mc = n - 1 - c;
           gridKinds[r][mc] = k;
-          gridRots[r][mc] = (rot + 1) % 4;
+          gridRots[r][mc] = rot;
+          gridFlipX[r][mc] = true;
+          gridFlipY[r][mc] = false;
           gridSpot[r][mc] = spot;
+
           gridKinds[mr][mc] = k;
-          gridRots[mr][mc] = (rot + 2) % 4;
+          gridRots[mr][mc] = rot;
+          gridFlipX[mr][mc] = true;
+          gridFlipY[mr][mc] = true;
           gridSpot[mr][mc] = spot;
+
           gridKinds[mr][c] = k;
-          gridRots[mr][c] = (rot + 3) % 4;
+          gridRots[mr][c] = rot;
+          gridFlipX[mr][c] = false;
+          gridFlipY[mr][c] = true;
           gridSpot[mr][c] = spot;
         } else if (params.symmetry === 'rotational') {
-          // 90-degree 4-fold rotational pinwheel symmetry!
           const pts: [number, number, number][] = [
             [c, n - 1 - r, (rot + 1) % 4],
             [n - 1 - r, n - 1 - c, (rot + 2) % 4],
@@ -175,6 +199,8 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
             if (nr >= 0 && nr < n && nc >= 0 && nc < n) {
               gridKinds[nr][nc] = k;
               gridRots[nr][nc] = nrot;
+              gridFlipX[nr][nc] = false;
+              gridFlipY[nr][nc] = false;
               gridSpot[nr][nc] = spot;
             }
           }
@@ -189,7 +215,17 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
         const tx = x0 + c * (cellS + gapPx);
         const ty = y0 + r * (cellS + gapPx);
         const isSpot = gridSpot[r][c];
-        const svgEl = renderBauhausTile(k, tx, ty, cellS, gridRots[r][c], isSpot ? colors.spot : colors.ink, sw);
+        const svgEl = renderBauhausTile(
+          k,
+          tx,
+          ty,
+          cellS,
+          gridRots[r][c],
+          gridFlipX[r][c],
+          gridFlipY[r][c],
+          isSpot ? colors.spot : colors.ink,
+          sw
+        );
         if (svgEl) {
           (isSpot ? accent : primary).push(svgEl);
         }
@@ -208,7 +244,18 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
 
   if (params.mode === 'negative-stamp') {
     // 8 Iconic Swiss Single-Form Graphic Marks (Yellow Design Elements #1–#4)
-    const variant = rng.int(0, 7);
+    const stampIds = [
+      'astroid',
+      'utrack',
+      'clover',
+      'striped-disc',
+      'pinwheel',
+      'bracket',
+      'maze',
+      'eclipse',
+    ] as const;
+    const explicitIdx = stampIds.indexOf(params.stampStyle as (typeof stampIds)[number]);
+    const variant = explicitIdx >= 0 ? explicitIdx : rng.int(0, 7);
     const names = [
       'ASTROID APERTURE',
       'PARALLEL U-TRACK',
@@ -260,31 +307,40 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
         );
       }
     } else if (variant === 2) {
-      // Rounded Swiss Cross / 4-Lobe Clover (Yellow #1 R1C4, #1 R4C2, #2 R4C6)
+      // Rounded Swiss Cross / 4-Lobe Clover (true transparent alpha hole when spot accent is off!)
       const lobeR = half * lerp(0.28, 0.44, density);
       const offset = half * lerp(0.42, 0.54, roundness);
+      const holeR = lobeR * lerp(0.32, 0.62, roundness);
       const dirs: [number, number][] = [
         [0, -offset],
         [offset, 0],
         [0, offset],
         [-offset, 0],
       ];
-      for (const [dx, dy] of dirs) {
-        primary.push(
-          `<circle cx="${f(cx + dx)}" cy="${f(cy + dy)}" r="${f(lobeR)}" fill="${colors.ink}"/>`
-        );
-      }
-      primary.push(
+      const bodyParts = [
+        ...dirs.map(
+          ([dx, dy]) =>
+            `<circle cx="${f(cx + dx)}" cy="${f(cy + dy)}" r="${f(lobeR)}" fill="${colors.ink}"/>`
+        ),
         `<rect x="${f(cx - lobeR * 0.85)}" y="${f(cy - lobeR * 0.85)}" width="${f(
           lobeR * 1.7
-        )}" height="${f(lobeR * 1.7)}" fill="${colors.ink}"/>`
-      );
-      const holeR = lobeR * lerp(0.32, 0.62, roundness);
-      accent.push(
-        `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(holeR)}" fill="${
-          params.accentTiles ? colors.spot : colors.paperSolid
-        }"/>`
-      );
+        )}" height="${f(lobeR * 1.7)}" fill="${colors.ink}"/>`,
+      ].join('');
+
+      if (params.accentTiles) {
+        primary.push(bodyParts);
+        accent.push(
+          `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(holeR)}" fill="${colors.spot}"/>`
+        );
+      } else {
+        const maskId = `geo-clover-cut-${seed.replace(/[^a-z0-9]/gi, '')}`;
+        defs.push(
+          `<mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${ctx.width}" height="${ctx.height}" fill="white"/><circle cx="${f(
+            cx
+          )}" cy="${f(cy)}" r="${f(holeR)}" fill="black"/></mask>`
+        );
+        primary.push(`<g mask="url(#${maskId})">${bodyParts}</g>`);
+      }
     } else if (variant === 3) {
       // Striped Optical Disc (Yellow #2 R5C3, #3 R2C6, #3 R5C8)
       const clipId = `geo-sigil-disc-${seed.replace(/[^a-z0-9]/gi, '')}`;
@@ -403,7 +459,9 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
 
   if (params.mode === 'wave-block') {
     // Sawtooth Crowns, Offset Stepped Bars, Chevron Columns & Optical Barcodes
-    const sub = rng.int(0, 3);
+    const waveIds = ['sawtooth', 'offset-bars', 'chevron', 'barcode'] as const;
+    const explicitWave = waveIds.indexOf(params.waveStyle as (typeof waveIds)[number]);
+    const sub = explicitWave >= 0 ? explicitWave : rng.int(0, 3);
     const subNames = ['SAWTOOTH WAVE', 'OFFSET BARS', 'CHEVRON RIBBONS', 'OPTICAL BARCODE'];
     const bands = Math.max(4, Math.min(20, Math.round(params.gridSize * 2.2)));
 

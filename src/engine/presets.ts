@@ -77,6 +77,10 @@ export function createDefaultDrafts(): GeneratorDraftMap {
     },
     vortex: {
       mode: 'spiral-checker',
+      rosetteStyle: 'auto',
+      emblemStyle: 'auto',
+      knotP: 3,
+      knotQ: 5,
       sectors: 24,
       tiers: 12,
       twist: 72,
@@ -99,6 +103,8 @@ export function createDefaultDrafts(): GeneratorDraftMap {
     },
     sigil: {
       mode: 'bauhaus-grid',
+      stampStyle: 'auto',
+      waveStyle: 'auto',
       symmetry: 'quad',
       gridSize: 3,
       density: 0.82,
@@ -366,20 +372,21 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
   {
     id: 'mesh-blob',
     generator: 'mesh',
-    name: 'ORGANIC BLOB',
-    sub: 'Noise-warped 3D sphere',
+    name: 'FINE MORPH BLOB',
+    sub: 'Dense poster wireframe pear',
     apply: (doc) => {
+      doc.strokeWidth = 1.0;
       doc.params.mesh = {
         surface: 'blob',
-        cols: 32,
-        rows: 22,
-        pitch: 24,
-        yaw: -32,
-        amplitude: 0.72,
-        frequency: 1.5,
-        twist: 0.35,
+        cols: 44,
+        rows: 32,
+        pitch: 22,
+        yaw: -36,
+        amplitude: 0.64,
+        frequency: 1.15,
+        twist: 0.28,
         fillMode: 'occluded',
-        accentContour: true,
+        accentContour: false,
       };
     },
   },
@@ -612,6 +619,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Spiral checker vortex',
     apply: (doc) => {
       doc.params.vortex = {
+        ...doc.params.vortex,
         mode: 'spiral-checker',
         sectors: 24,
         tiers: 12,
@@ -631,6 +639,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Tapered brutalist rays',
     apply: (doc) => {
       doc.params.vortex = {
+        ...doc.params.vortex,
         mode: 'starburst',
         sectors: 28,
         tiers: 10,
@@ -650,7 +659,9 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Spirograph blade wreath',
     apply: (doc) => {
       doc.params.vortex = {
+        ...doc.params.vortex,
         mode: 'rosette',
+        rosetteStyle: 'blades',
         sectors: 24,
         tiers: 10,
         twist: 58,
@@ -669,7 +680,10 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Interlocking weave ring',
     apply: (doc) => {
       doc.params.vortex = {
+        ...doc.params.vortex,
         mode: 'knot',
+        knotP: 3,
+        knotQ: 5,
         sectors: 12,
         tiers: 10,
         twist: 30,
@@ -688,7 +702,9 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Modular brutalist stamp',
     apply: (doc) => {
       doc.params.vortex = {
+        ...doc.params.vortex,
         mode: 'emblem',
+        emblemStyle: 'auto',
         sectors: 16,
         tiers: 10,
         twist: 22,
@@ -787,6 +803,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Quad modular tile mark',
     apply: (doc) => {
       doc.params.sigil = {
+        ...doc.params.sigil,
         mode: 'bauhaus-grid',
         symmetry: 'quad',
         gridSize: 3,
@@ -804,7 +821,9 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Bold negative-space icon',
     apply: (doc) => {
       doc.params.sigil = {
+        ...doc.params.sigil,
         mode: 'negative-stamp',
+        stampStyle: 'auto',
         symmetry: 'quad',
         gridSize: 4,
         density: 0.72,
@@ -821,7 +840,9 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Sawtooth & split bars',
     apply: (doc) => {
       doc.params.sigil = {
+        ...doc.params.sigil,
         mode: 'wave-block',
+        waveStyle: 'auto',
         symmetry: 'mirror-x',
         gridSize: 4,
         density: 0.66,
@@ -838,6 +859,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     sub: 'Symmetrical glitch block',
     apply: (doc) => {
       doc.params.sigil = {
+        ...doc.params.sigil,
         mode: 'cellular',
         symmetry: 'quad',
         gridSize: 5,
@@ -931,8 +953,14 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
       accentSweep: true,
     };
   } else if (doc.activeGenerator === 'vortex') {
+    const p = rng.int(2, 6);
+    let q = rng.int(3, 9);
+    if (p === q) q += 1;
     doc.params.vortex = {
+      ...doc.params.vortex,
       mode: doc.params.vortex.mode,
+      knotP: p,
+      knotQ: q,
       sectors: rng.pick([12, 16, 20, 24, 32]),
       tiers: rng.int(8, 16),
       twist: rng.int(-110, 110),
@@ -959,6 +987,7 @@ export function shuffleActiveGenerator(doc: GeometerDocument): void {
   } else {
     const syms: SigilParams['symmetry'][] = ['quad', 'mirror-x', 'rotational', 'free'];
     doc.params.sigil = {
+      ...doc.params.sigil,
       mode: doc.params.sigil.mode,
       symmetry: rng.pick(syms),
       gridSize: doc.params.sigil.mode === 'cellular' ? rng.int(4, 7) : rng.int(2, 5),
