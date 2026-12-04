@@ -1,9 +1,10 @@
-import type { BenchAppId } from 'brutalbench/apps';
+import { BENCH_APPS, type BenchAppId } from 'brutalbench/apps';
 import {
   type BenchAsset,
   type StudioBusController,
   createStudioBusController,
 } from 'brutalbench/bus';
+import { cancelReservedStudioWindow, reserveStudioWindow } from 'brutalbench/handoff';
 import { copyTextToClipboard, downloadBlob, downloadTextFile } from 'brutalbench/io';
 import { getBenchBrandLockup } from 'brutalbench/mascots';
 import {
@@ -13,7 +14,9 @@ import {
   removeCustomBenchPalette,
   subscribeBenchPalettes,
 } from 'brutalbench/palettes';
-import { bindStudioShortcuts, isEditableTarget } from 'brutalbench/shortcuts';
+import { type BenchCommand, type BenchCommandRegistry } from 'brutalbench/commands';
+import { installBenchCommands } from 'brutalbench/palette';
+import { isEditableTarget } from 'brutalbench/shortcuts';
 import { mountBrandSwitcher } from 'brutalbench/switcher';
 import { getBenchTheme, initBenchTheme, setBenchTheme } from 'brutalbench/theme';
 import { attachDropzoneScrim, showBenchToast } from 'brutalbench/toast';
@@ -30,6 +33,7 @@ import {
   shuffleActiveGenerator,
 } from '../engine/presets';
 import { normalizeGeometerDoc } from '../engine/docCodec';
+import { embedFontsInSvg } from '../engine/exportSvg';
 import { buildGeometerSvg, BuiltSvgResult, renderSvgToPngBlob } from '../engine/renderer';
 import {
   ASPECT_SPECS,
@@ -432,7 +436,7 @@ export class GeometerApp {
     this.root.querySelector('#btn-shuffle')!.addEventListener('click', () => this.handleShuffle());
     this.root.querySelector('#btn-reset')!.addEventListener('click', () => this.handleResetActive());
     this.root.querySelector('#btn-copy-svg')!.addEventListener('click', () => void this.handleCopySvg());
-    this.root.querySelector('#btn-export-svg')!.addEventListener('click', () => this.handleDownloadSvg());
+    this.root.querySelector('#btn-export-svg')!.addEventListener('click', () => void this.handleDownloadSvg());
     this.root.querySelector('#btn-export-png')!.addEventListener('click', () => void this.handleDownloadPng());
     this.pngScaleBtn.addEventListener('click', () => {
       this.pngScale = this.pngScale === 1 ? 2 : this.pngScale === 2 ? 4 : 1;
@@ -660,36 +664,13 @@ export class GeometerApp {
   }
 
   private bindGlobalEvents(): void {
-    bindStudioShortcuts((ev) => {
-      const key = ev.key.toLowerCase();
-      if (key === 'r') {
-        ev.preventDefault();
-        this.handleShuffle();
-      } else if (key === '0') {
-        ev.preventDefault();
-        this.viewport?.fit();
-      } else if (key >= '1' && key <= '8') {
-        const target = GENERATOR_LIST[Number(key) - 1];
-        if (target) {
-          ev.preventDefault();
-          this.switchGenerator(target.id);
-        }
-      }
+    const { registry } = installBenchCommands({
+      currentApp: 'geometer',
+      onThemeChange: () => {
+        this.themeBtn.textContent = getBenchTheme() === 'light' ? '☀' : '☾';
+      },
     });
-
-    window.addEventListener('keydown', (ev) => {
-      if (isEditableTarget(ev.target)) return;
-      const mod = ev.ctrlKey || ev.metaKey;
-      if (!mod) return;
-      const k = ev.key.toLowerCase();
-      if (k === 'z' && !ev.shiftKey) {
-        ev.preventDefault();
-        this.undo();
-      } else if ((k === 'z' && ev.shiftKey) || k === 'y') {
-        ev.preventDefault();
-        this.redo();
-      }
-    });
+    this.registerCommands(registry);
 
     attachDropzoneScrim(document.body, {
       title: 'DROP GEOMETER RECIPE (.JSON)',
@@ -703,6 +684,44 @@ export class GeometerApp {
         }
       },
     });
+  }
+
+  /** Every hotkey and toolbar action, so they all show up in the mod+K palette and ? legend. */
+  private registerCommands(registry: BenchCommandRegistry): void {
+    const cmds: BenchCommand[] = GENERATOR_LIST.map((g, i) => ({
+      id: `geometer.gen.${g.id}`,
+      label: `${g.code} ${g.label}`,
+      group: 'GENERATOR',
+      kbd: String(i + 1),
+      aliases: [g.summary],
+      run: () => this.switchGenerator(g.id),
+    }));
+    cmds.push(
+      { id: 'geometer.shuffle', label: 'SHUFFLE GENERATOR', group: 'EDIT', kbd: 'r', aliases: ['random', 'reseed'], run: () => this.handleShuffle() },
+      { id: 'geometer.reset', label: 'RESET GENERATOR DEFAULTS', group: 'EDIT', run: () => this.handleResetActive() },
+      { id: 'geometer.undo', label: 'UNDO', group: 'EDIT', kbd: 'mod+z', run: () => this.undo() },
+      { id: 'geometer.redo', label: 'REDO', group: 'EDIT', kbd: 'mod+shift+z,mod+y', run: () => this.redo() },
+      { id: 'geometer.view.fit', label: 'FIT TO STAGE', group: 'VIEW', kbd: '0', run: () => this.viewport?.fit() },
+      { id: 'geometer.view.zoom-in', label: 'ZOOM IN', group: 'VIEW', run: () => this.viewport?.zoomBy(1.18) },
+      { id: 'geometer.view.zoom-out', label: 'ZOOM OUT', group: 'VIEW', run: () => this.viewport?.zoomBy(0.84) },
+      { id: 'geometer.alpha', label: 'TOGGLE ALPHA GROUND', group: 'COLOR', aliases: ['transparent'], run: () => this.alphaBtn.click() },
+      { id: 'geometer.export.svg', label: 'DOWNLOAD SVG', group: 'OUTPUT', aliases: ['export', 'save'], run: () => this.handleDownloadSvg() },
+      { id: 'geometer.export.png', label: 'DOWNLOAD PNG', group: 'OUTPUT', aliases: ['export', 'raster'], run: () => this.handleDownloadPng() },
+      { id: 'geometer.export.copy', label: 'COPY SVG MARKUP', group: 'OUTPUT', aliases: ['clipboard'], run: () => this.handleCopySvg() },
+      { id: 'geometer.recipe.save', label: 'SAVE RECIPE .JSON', group: 'OUTPUT', run: () => this.saveRecipe() },
+      { id: 'geometer.recipe.load', label: 'LOAD RECIPE .JSON', group: 'OUTPUT', aliases: ['open', 'import'], run: () => this.recipeFileInput.click() }
+    );
+    for (const app of BENCH_APPS) {
+      if (app.id === 'geometer') continue;
+      cmds.push({
+        id: `geometer.send.${app.id}`,
+        label: `SEND PLATE TO ${app.name.toUpperCase()}`,
+        group: 'SEND',
+        aliases: ['handoff', 'bus'],
+        run: () => this.pushToSibling(app.id),
+      });
+    }
+    registry.register(cmds);
   }
 
   private renderTabs(): void {
@@ -1764,15 +1783,7 @@ export class GeometerApp {
   }
 
   private bindRecipeControls(): void {
-    this.inspectorEl.querySelector('#btn-save-json')?.addEventListener('click', () => {
-      const slug = `${this.doc.activeGenerator}-${this.doc.seed.toLowerCase()}`;
-      downloadTextFile(
-        `geometer-${slug}.json`,
-        JSON.stringify(cloneDoc(this.doc), null, 2),
-        'application/json'
-      );
-      showBenchToast('SAVED RECIPE .JSON', { tone: 'signal' });
-    });
+    this.inspectorEl.querySelector('#btn-save-json')?.addEventListener('click', () => this.saveRecipe());
 
     this.inspectorEl.querySelector('#btn-load-json')?.addEventListener('click', () => {
       this.recipeFileInput.click();
@@ -1835,25 +1846,33 @@ export class GeometerApp {
     showBenchToast(`LOADED ${file.name.toUpperCase()}`, { tone: 'signal' });
   }
 
+  private saveRecipe(): void {
+    const slug = `${this.doc.activeGenerator}-${this.doc.seed.toLowerCase()}`;
+    downloadTextFile(`geometer-${slug}.json`, JSON.stringify(cloneDoc(this.doc), null, 2), 'application/json');
+    showBenchToast('SAVED RECIPE .JSON', { tone: 'signal' });
+  }
+
   private async handleCopySvg(): Promise<void> {
-    const ok = await copyTextToClipboard(this.lastBuild.svg);
+    const ok = await copyTextToClipboard(await embedFontsInSvg(this.lastBuild.svg));
     showBenchToast(ok ? 'COPIED SVG TO CLIPBOARD' : 'CLIPBOARD UNAVAILABLE', {
       tone: ok ? 'signal' : 'warn',
     });
   }
 
-  private handleDownloadSvg(): void {
+  private async handleDownloadSvg(): Promise<void> {
     const slug = `${this.doc.activeGenerator}-${this.doc.seed.toLowerCase()}`;
-    downloadTextFile(`geometer-${slug}.svg`, this.lastBuild.svg, 'image/svg+xml;charset=utf-8');
+    const svg = await embedFontsInSvg(this.lastBuild.svg);
+    downloadTextFile(`geometer-${slug}.svg`, svg, 'image/svg+xml;charset=utf-8');
     showBenchToast(`EXPORTED geometer-${slug}.svg`, { tone: 'signal' });
   }
 
   private async handleDownloadPng(): Promise<void> {
     try {
+      const build = this.lastBuild;
       const blob = await renderSvgToPngBlob(
-        this.lastBuild.svg,
-        this.lastBuild.width,
-        this.lastBuild.height,
+        await embedFontsInSvg(build.svg),
+        build.width,
+        build.height,
         this.pngScale
       );
       const slug = `${this.doc.activeGenerator}-${this.doc.seed.toLowerCase()}-${this.pngScale}x`;
@@ -1906,9 +1925,13 @@ export class GeometerApp {
   }
 
   private async pushToSibling(target: BenchAppId): Promise<void> {
+    // Claim the tab before the font-embedding await, or popup blockers eat it.
+    const tab = reserveStudioWindow(target);
     try {
-      const svgBlob = new Blob([this.lastBuild.svg], { type: 'image/svg+xml' });
-      const label = `GEO ${this.lastBuild.metaLabel} (${this.doc.seed})`;
+      const build = this.lastBuild;
+      const svg = await embedFontsInSvg(build.svg);
+      const svgBlob = new Blob([svg], { type: 'image/svg+xml' });
+      const label = `GEO ${build.metaLabel} (${this.doc.seed})`;
       const expectReturn = target === 'mimeographist';
 
       await this.busController.sendToStudio(
@@ -1918,21 +1941,22 @@ export class GeometerApp {
           label,
           blob: svgBlob,
           mimeType: 'image/svg+xml',
-          width: this.lastBuild.width,
-          height: this.lastBuild.height,
+          width: build.width,
+          height: build.height,
           ...(this.doc.aspect !== '3:4' ? { formatId: this.doc.aspect } : {}),
           paletteId: this.doc.paletteId,
-          hasAlpha: this.lastBuild.colors.paper === null,
+          hasAlpha: build.colors.paper === null,
           recipe: { app: 'geometer', payload: JSON.stringify(this.doc) },
           meta: {
             generator: this.doc.activeGenerator,
             seed: this.doc.seed,
           },
         },
-        { openTab: true, expectReturn }
+        { openTab: true, expectReturn, reservedWindow: tab }
       );
       showBenchToast(`SENT "${label}" TO ${target.toUpperCase()} ↗`, { tone: 'signal' });
     } catch {
+      cancelReservedStudioWindow(tab);
       showBenchToast('TRANSFER BUS HANDOFF FAILED', { tone: 'warn' });
     }
   }
