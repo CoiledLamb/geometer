@@ -151,7 +151,7 @@ export function generateSignal(params: SignalParams, ctx: GeneratorContext): Gen
 
   if (params.mode === 'flowfield') {
     // MAGNETIC DIPOLE & CURL VECTOR FLOW-FIELD STREAMLINES!
-    const clipId = `geo-flow-clip-${seed.replace(/[^a-z0-9]/gi, '')}`;
+    const clipId = `${ctx.idp}-flow-clip`;
     defs.push(`<clipPath id="${clipId}"><rect x="${f(x0)}" y="${f(y0)}" width="${f(boxW)}" height="${f(boxH)}"/></clipPath>`);
 
     const poleCount = Math.max(2, Math.min(8, Math.round(params.freqA)));

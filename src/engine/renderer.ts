@@ -16,6 +16,16 @@ import { generateTunnel } from './generators/tunnel';
 import { generateVortex } from './generators/vortex';
 import { escapeXml, f, GeneratorContext, resolvePlateColors } from './math';
 
+/** FNV-1a, base36: a short stable fingerprint of the drawing for its SVG ids. */
+function idPrefix(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `geo${(h >>> 0).toString(36)}`;
+}
+
 export interface BuiltSvgResult {
   svg: string;
   width: number;
@@ -115,6 +125,10 @@ export function buildGeometerSvg(doc: GeometerDocument): BuiltSvgResult {
     strokeWidth: Math.max(0.4, Math.min(18, doc.strokeWidth)),
     colors,
     seed: doc.seed || 'GEO-001',
+    // same doc, same ids (exports stay reproducible); any change to the drawing, new ids
+    idp: idPrefix(
+      JSON.stringify([doc.activeGenerator, doc.params[doc.activeGenerator], doc.seed, width, height, colors, pad, doc.scale, doc.strokeWidth])
+    ),
   };
 
   let layers: GeneratedLayers;
@@ -166,7 +180,7 @@ export function buildGeometerSvg(doc: GeometerDocument): BuiltSvgResult {
   const wrapGroup = (id: string, items: string[]) =>
     items.length > 0 ? `  <g id="${id}">\n    ${items.join('\n    ')}\n  </g>` : '';
 
-  const clipId = `geo-clip-${doc.activeGenerator}`;
+  const clipId = `${ctx.idp}-clip`;
   const contentGroups = [
     wrapGroup('layer-grid', layers.grid),
     wrapGroup('layer-primary', layers.primary),

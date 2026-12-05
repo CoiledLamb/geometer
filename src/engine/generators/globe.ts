@@ -358,7 +358,7 @@ export function generateGlobe(params: GlobeParams, ctx: GeneratorContext): Gener
   const isArmillary = params.projection === 'armillary';
   const r = radius * (isArmillary ? 0.67 : 0.75);
   const segs = 72;
-  const sphereClipId = `geo-sphere-clip-${seed.replace(/[^a-z0-9]/gi, '')}`;
+  const sphereClipId = `${ctx.idp}-sphere-clip`;
   defs.push(
     `<clipPath id="${sphereClipId}"><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}"/></clipPath>`
   );

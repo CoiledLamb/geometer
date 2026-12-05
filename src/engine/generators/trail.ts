@@ -209,7 +209,7 @@ export function generateTrail(params: TrailParams, ctx: GeneratorContext): Gener
         .join('');
 
       if (b < maxMasks - 1) {
-        const maskId = `geo-trail-occ-${b}`;
+        const maskId = `${ctx.idp}-trail-occ-${b}`;
         const nearer = bandSilhouettes.slice(b + 1).filter(Boolean).join(' ');
         defs.push(
           `<mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${width}" height="${height}" fill="white"/><path d="${nearer}" fill="black"/></mask>`

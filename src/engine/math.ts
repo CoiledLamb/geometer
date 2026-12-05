@@ -126,4 +126,9 @@ export interface GeneratorContext {
   strokeWidth: number;
   colors: ResolvedPlateColors;
   seed: string;
+  /**
+   * Prefix for every clip/mask/pattern id in this drawing, hashed from the doc. Two exports
+   * pasted into one page or SVG file then never grab each other's masks.
+   */
+  idp: string;
 }
