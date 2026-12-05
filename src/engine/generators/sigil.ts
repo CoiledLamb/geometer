@@ -181,13 +181,19 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
   }
   // KNOCKOUT: the ink mark is cut out of an ink block, so the ground shows through it
   // (a true hole on an alpha ground). Spot details stay on top.
-  const frame = params.mode === 'negative-stamp' && (params.frame ?? 'native') !== 'native' ? params.frame : 'square';
+  const frame = (params.frame ?? 'native') !== 'native' ? params.frame : 'square';
   const blockR = boxSize * (frame === 'square' ? 0.58 : 0.66);
   const id = `geo-sigil-ko-${seed.replace(/[^a-z0-9]/gi, '')}`;
   const inkAttr = `"${colors.ink}"`;
   // ink-coloured accents (spot accent off) are part of the mark, so they get cut too
   const inkAccents = out.accent.filter((e) => e.includes(inkAttr));
-  const cut = [...out.primary, ...inkAccents].map((e) => e.split(inkAttr).join('"black"')).join('');
+  // spot details drawn inside an ink element (single bauhaus tiles) are cut too, then
+  // redrawn on top with their ink parts hidden, so they never land in the mask as grey
+  const spotAttr = `"${colors.spot}"`;
+  const spotInMark = out.primary.filter((e) => e.includes(spotAttr)).map((e) => e.split(inkAttr).join('"none"'));
+  const cut = [...out.primary, ...inkAccents]
+    .map((e) => e.split(inkAttr).join('"black"').split(spotAttr).join('"black"'))
+    .join('');
   const defs = [
     ...(out.defs ?? []),
     `<mask id="${id}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${ctx.width}" height="${ctx.height}" fill="white"/>${cut}</mask>`,
@@ -196,7 +202,7 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
     ...out,
     defs,
     primary: [`<path d="${framePath(frame as 'square' | 'circle' | 'hex', cx, cy, blockR)}" fill="${colors.ink}" mask="url(#${id})"/>`],
-    accent: out.accent.filter((e) => !inkAccents.includes(e)),
+    accent: [...spotInMark, ...out.accent.filter((e) => !inkAccents.includes(e))],
   };
 }
 
@@ -532,7 +538,7 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
         accent.push(
           `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(rDisc * 0.36)}" fill="none" stroke="${
             colors.spot
-          }" stroke-width="${f(sw * 2.4)}"/>`
+          }" stroke-width="${f(Math.max(sw * 2.4, rDisc * 0.06))}"/>`
         );
       }
     } else if (variant === 4) {
@@ -571,7 +577,7 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
         arm *= vrng.range(0.8, 1.35);
         thick *= vrng.range(0.7, 1.3);
       }
-      const center = v() ? vrng.pick(['dot', 'ring', 'none'] as const) : 'cross';
+      const center = v() ? vrng.pick(['dot', 'ring', 'square'] as const) : 'cross';
       const corners: [number, number, number, number][] = [
         [x0, y0, 1, 1],
         [x0 + boxSize, y0, -1, 1],
@@ -601,6 +607,9 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
             thick * 0.55
           )}"/>`
         );
+      } else {
+        const q = cLen * 0.36;
+        accent.push(`<rect x="${f(cx - q)}" y="${f(cy - q)}" width="${f(q * 2)}" height="${f(q * 2)}" fill="${cCol}"/>`);
       }
     } else if (variant === 6) {
       // Concentric Stepped Square Maze (Yellow #1 R2C8, #1 R4C6)
@@ -644,7 +653,7 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
         primary.push(
           `<g${turn}><path d="${fd}" fill="${colors.ink}" clip-path="url(#${halfId})"/><path d="${fd}" fill="none" stroke="${
             colors.ink
-          }" stroke-width="${f(sw * 2.8)}" stroke-linejoin="round"/></g>`
+          }" stroke-width="${f(Math.max(sw * 2.8, fr * 0.04))}" stroke-linejoin="round"/></g>`
         );
       } else {
         primary.push(
@@ -653,7 +662,7 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
           )}Z" fill="${colors.ink}"/>`,
           `<path${turn} d="M${f(cx)} ${f(cy - rOut)}A${f(rOut)} ${f(rOut)} 0 0 1 ${f(cx)} ${f(
             cy + rOut
-          )}Z" fill="none" stroke="${colors.ink}" stroke-width="${f(sw * 2.8)}"/>`
+          )}Z" fill="none" stroke="${colors.ink}" stroke-width="${f(Math.max(sw * 2.8, rOut * 0.04))}"/>`
         );
       }
       const rSmall = rOut * lerp(0.28, 0.52, roundness);
@@ -720,8 +729,8 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
           if (by + barH > y0 + boxSize + 2) continue;
           const isSpot = params.accentTiles && c === 1 && r === Math.floor(bands * 0.5);
           (isSpot ? accent : primary).push(
-            `<rect x="${f(x0 + c * colW + params.gap * 3)}" y="${f(by)}" width="${f(
-              colW - params.gap * 6
+            `<rect x="${f(x0 + c * colW + colW * params.gap * 0.5)}" y="${f(by)}" width="${f(
+              colW - colW * params.gap
             )}" height="${f(barH)}" fill="${isSpot ? colors.spot : colors.ink}"/>`
           );
         }
@@ -802,6 +811,16 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
   for (let d = 0; d <= Math.floor(n / 2); d++) {
     ringShape.push(shapeRings && vrng.next() < 0.6 ? vrng.pick(['dot', 'diamond', 'plus'] as const) : 'native');
   }
+  // where the spot cells land: the original centre cross, or (with variety) diagonals or one ring
+  const spotPattern = v(0.7) ? vrng.pick(['diag', 'ring'] as const) : 'cross';
+  const spotRing = spotPattern === 'ring' ? vrng.int(1, Math.max(1, Math.floor(n / 2))) : 0;
+  const isSpotCell = (r: number, c: number, mid: number): boolean => {
+    const dr = Math.abs(r - mid);
+    const dc = Math.abs(c - mid);
+    if (spotPattern === 'diag') return dr === dc && dr % 2 === 0;
+    if (spotPattern === 'ring') return Math.max(dr, dc) === spotRing && (dr === 0 || dc === 0 || dr === dc);
+    return (r === mid || c === mid) && (r + c) % 3 === 0;
+  };
 
   const filled: boolean[][] = Array.from({ length: n }, () => Array(n).fill(false));
   const halfR = params.symmetry === 'quad' || params.symmetry === 'rotational' ? Math.ceil(n / 2) : n;
@@ -815,7 +834,7 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
       const val =
         0.5 +
         0.5 * noise.fbm(nx * freq + offX, ny * freq + offY, 2) -
-        dist * (params.symmetry === 'quad' ? 0.34 : 0.16);
+        dist * 0.34;
       const on = val > thresh;
       filled[r][c] = on;
 
@@ -847,7 +866,7 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
       if (!filled[r][c]) continue;
       const tx = x0 + c * (cellS + gapPx) + inset;
       const ty = y0 + r * (cellS + gapPx) + inset;
-      const isSpot = params.accentTiles && (r === mid || c === mid) && (r + c) % 3 === 0;
+      const isSpot = params.accentTiles && isSpotCell(r, c, mid);
       const col = isSpot ? colors.spot : colors.ink;
       const shape = ringShape[Math.max(Math.abs(r - mid), Math.abs(c - mid))] ?? 'native';
       const ccx = tx + cs * 0.5;

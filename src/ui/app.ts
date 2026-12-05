@@ -1434,19 +1434,7 @@ export class GeometerApp {
             <button type="button" class="bench-seg-btn ${p.stampStyle === 'bracket' ? 'active' : ''}" data-sigil-stamp="bracket">BRACKET</button>
             <button type="button" class="bench-seg-btn ${p.stampStyle === 'maze' ? 'active' : ''}" data-sigil-stamp="maze">MAZE</button>
             <button type="button" class="bench-seg-btn ${p.stampStyle === 'eclipse' ? 'active' : ''}" data-sigil-stamp="eclipse">ECLIPSE</button>
-          </div>
-          ${
-            ['auto', 'astroid', 'striped-disc', 'maze', 'eclipse'].includes(p.stampStyle)
-              ? `
-              <div class="param-top"><span>FRAME</span></div>
-              <div class="bench-seg geo-seg-grid c4">
-                <button type="button" class="bench-seg-btn ${p.frame === 'native' ? 'active' : ''}" data-sigil-frame="native">NATIVE</button>
-                <button type="button" class="bench-seg-btn ${p.frame === 'square' ? 'active' : ''}" data-sigil-frame="square">SQUARE</button>
-                <button type="button" class="bench-seg-btn ${p.frame === 'circle' ? 'active' : ''}" data-sigil-frame="circle">CIRCLE</button>
-                <button type="button" class="bench-seg-btn ${p.frame === 'hex' ? 'active' : ''}" data-sigil-frame="hex">HEX</button>
-              </div>`
-              : ''
-          }`
+          </div>`
           : ''
       }
       ${
@@ -1485,6 +1473,20 @@ export class GeometerApp {
         <button type="button" class="bench-seg-btn ${p.treatment === 'outline' ? 'active' : ''}" data-sigil-treat="outline">OUTLINE</button>
         <button type="button" class="bench-seg-btn ${p.treatment === 'knockout' ? 'active' : ''}" data-sigil-treat="knockout">KNOCKOUT</button>
       </div>
+      ${
+        // FRAME shapes the container stamps, and the knockout block in every mode
+        (isStamp && ['auto', 'astroid', 'striped-disc', 'maze', 'eclipse'].includes(p.stampStyle)) ||
+        p.treatment === 'knockout'
+          ? `
+          <div class="param-top"><span>FRAME</span></div>
+          <div class="bench-seg geo-seg-grid c4">
+            <button type="button" class="bench-seg-btn ${p.frame === 'native' ? 'active' : ''}" data-sigil-frame="native">NATIVE</button>
+            <button type="button" class="bench-seg-btn ${p.frame === 'square' ? 'active' : ''}" data-sigil-frame="square">SQUARE</button>
+            <button type="button" class="bench-seg-btn ${p.frame === 'circle' ? 'active' : ''}" data-sigil-frame="circle">CIRCLE</button>
+            <button type="button" class="bench-seg-btn ${p.frame === 'hex' ? 'active' : ''}" data-sigil-frame="hex">HEX</button>
+          </div>`
+          : ''
+      }
       ${renderToggleHtml('sg-accent', isSingle ? 'SPOT DETAIL ACCENT' : 'SPOT ACCENT TILES', p.accentTiles)}
       ${this.renderPresetStrip('sigil')}
     `;
