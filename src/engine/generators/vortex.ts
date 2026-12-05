@@ -362,7 +362,7 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
           params.accentBand && st.z > 0.25 ? colors.spot : colors.ink
         }" stroke-width="${f(ribbonW * 0.78)}" stroke-linecap="round" stroke-linejoin="round"/>`;
         if (i < strands.length - 1) {
-          const maskId = `geo-knot-occ-${i}`;
+          const maskId = `${ctx.idp}-knot-occ-${i}`;
           const nearer = strands
             .slice(i + 1)
             .map((n) => n.dHalo)
@@ -445,7 +445,7 @@ export function generateVortex(params: VortexParams, ctx: GeneratorContext): Gen
       }" stroke-width="${f(sw * 1.1)}"/>`
     );
   } else if (archetype === 2) {
-    const hatchId = `geo-emblem-hatch-${seed.replace(/[^a-z0-9]/gi, '')}`;
+    const hatchId = `${ctx.idp}-emblem-hatch`;
     const hatchSectors: string[] = [];
     for (let s = 0; s < sym; s++) {
       const aMid = rotOff + s * stepA;

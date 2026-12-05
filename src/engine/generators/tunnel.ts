@@ -476,7 +476,7 @@ export function generateTunnel(params: TunnelParams, ctx: GeneratorContext): Gen
     // True alpha ground occlusion for monolith slabs!
     for (let i = 0; i < slabDrawOps.length; i++) {
       if (i < slabDrawOps.length - 1) {
-        const maskId = `geo-mono-occ-${i}`;
+        const maskId = `${ctx.idp}-mono-occ-${i}`;
         const nearer = slabSilhouettes.slice(i + 1).join(' ');
         defs.push(
           `<mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${width}" height="${height}" fill="white"/><path d="${nearer}" fill="black"/></mask>`

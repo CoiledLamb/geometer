@@ -174,7 +174,7 @@ export function generateRadar(params: RadarParams, ctx: GeneratorContext): Gener
 
   if (params.mode === 'astrolabe') {
     // SWISS CHRONOMETER / CELESTIAL ASTROLABE DIAL!
-    const dialClipId = `geo-astro-clip-${seed.replace(/[^a-z0-9]/gi, '')}`;
+    const dialClipId = `${ctx.idp}-astro-clip`;
     defs.push(
       `<clipPath id="${dialClipId}"><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 0.94)}"/></clipPath>`
     );

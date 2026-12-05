@@ -162,16 +162,15 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
   const out = drawSigil(params, ctx);
   const treatment = params.treatment ?? 'solid';
   if (treatment === 'solid') return out;
-  const { cx, cy, radius, strokeWidth: sw, colors, seed } = ctx;
+  const { cx, cy, radius, strokeWidth: sw, colors } = ctx;
   const boxSize = radius * 1.62;
-  const sid = seed.replace(/[^a-z0-9]/gi, '');
   if (treatment === 'outline') {
     const w = Math.max(sw * 1.5, boxSize * 0.011);
     const inkAttr = `"${colors.ink}"`;
     const inkEls = [...out.primary, ...out.accent.filter((e) => e.includes(inkAttr))];
     const spotEls = out.accent.filter((e) => !e.includes(inkAttr));
-    const ink = outlineUnion(inkEls, colors.ink, w, `geo-sigil-ol-${sid}`, ctx);
-    const spot = outlineUnion(spotEls, colors.spot, w, `geo-sigil-ols-${sid}`, ctx);
+    const ink = outlineUnion(inkEls, colors.ink, w, `${ctx.idp}-sigil-ol`, ctx);
+    const spot = outlineUnion(spotEls, colors.spot, w, `${ctx.idp}-sigil-ols`, ctx);
     return {
       ...out,
       defs: [...(out.defs ?? []), ...(ink ? [ink.def] : []), ...(spot ? [spot.def] : [])],
@@ -183,7 +182,7 @@ export function generateSigil(params: SigilParams, ctx: GeneratorContext): Gener
   // (a true hole on an alpha ground). Spot details stay on top.
   const frame = (params.frame ?? 'native') !== 'native' ? params.frame : 'square';
   const blockR = boxSize * (frame === 'square' ? 0.58 : 0.66);
-  const id = `geo-sigil-ko-${seed.replace(/[^a-z0-9]/gi, '')}`;
+  const id = `${ctx.idp}-sigil-ko`;
   const inkAttr = `"${colors.ink}"`;
   // ink-coloured accents (spot accent off) are part of the mark, so they get cut too
   const inkAccents = out.accent.filter((e) => e.includes(inkAttr));
@@ -228,7 +227,6 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
   const frameKind = params.frame ?? 'native';
   const framed = frameKind !== 'native';
   const rotAttr = (deg: number) => (deg ? ` transform="rotate(${deg} ${f(cx)} ${f(cy)})"` : '');
-  const sid = seed.replace(/[^a-z0-9]/gi, '');
 
   if (params.mode === 'bauhaus-grid') {
     const n = Math.max(1, Math.min(8, Math.round(params.gridSize)));
@@ -490,7 +488,7 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
           `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(holeR)}" fill="${colors.spot}"/>`
         );
       } else {
-        const maskId = `geo-clover-cut-${seed.replace(/[^a-z0-9]/gi, '')}`;
+        const maskId = `${ctx.idp}-clover-cut`;
         defs.push(
           `<mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${ctx.width}" height="${ctx.height}" fill="white"/><circle cx="${f(
             cx
@@ -500,7 +498,7 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
       }
     } else if (variant === 3) {
       // Striped Optical Disc (Yellow #2 R5C3, #3 R2C6, #3 R5C8)
-      const clipId = `geo-sigil-disc-${seed.replace(/[^a-z0-9]/gi, '')}`;
+      const clipId = `${ctx.idp}-sigil-disc`;
       const rDisc = half * 0.94;
       defs.push(
         framed
@@ -644,7 +642,7 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
         // the frame is split down the middle: solid left half, outlined right half
         const fr = frameKind === 'hex' ? rOut * 1.06 : rOut;
         const fd = framePath(frameKind as 'square' | 'hex', cx, cy, fr);
-        const halfId = `geo-sigil-half-${sid}`;
+        const halfId = `${ctx.idp}-sigil-half`;
         defs.push(
           `<clipPath id="${halfId}"><rect x="${f(cx - fr * 1.2)}" y="${f(cy - fr * 1.2)}" width="${f(
             fr * 1.2

@@ -547,7 +547,7 @@ export function generateMesh(params: MeshParams, ctx: GeneratorContext): Generat
           .join('');
 
         if (b < bandCount - 1) {
-          const maskId = `geo-mesh-occ-${b}`;
+          const maskId = `${ctx.idp}-mesh-occ-${b}`;
           const nearerD = bandSilhouettes.slice(b + 1).filter(Boolean).join(' ');
           defs.push(
             `<mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${width}" height="${height}" fill="white"/><path d="${nearerD}" fill="black"/></mask>`
