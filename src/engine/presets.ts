@@ -121,6 +121,10 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       roundness: 0.65,
       gap: 0.08,
       accentTiles: true,
+      vary: 0,
+      treatment: 'solid',
+      frame: 'native',
+      cellGrid: 'square',
     },
     glyph: {
       mode: 'sparkle',
@@ -932,6 +936,10 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.sigil = {
         ...doc.params.sigil,
+        vary: 0,
+        treatment: 'solid',
+        frame: 'native',
+        cellGrid: 'square',
         mode: 'bauhaus-grid',
         symmetry: 'quad',
         gridSize: 3,
@@ -950,6 +958,10 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.sigil = {
         ...doc.params.sigil,
+        vary: 0,
+        treatment: 'solid',
+        frame: 'native',
+        cellGrid: 'square',
         mode: 'negative-stamp',
         stampStyle: 'auto',
         symmetry: 'quad',
@@ -969,6 +981,10 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.sigil = {
         ...doc.params.sigil,
+        vary: 0,
+        treatment: 'solid',
+        frame: 'native',
+        cellGrid: 'square',
         mode: 'wave-block',
         waveStyle: 'auto',
         symmetry: 'mirror-x',
@@ -988,6 +1004,10 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
     apply: (doc) => {
       doc.params.sigil = {
         ...doc.params.sigil,
+        vary: 0,
+        treatment: 'solid',
+        frame: 'native',
+        cellGrid: 'square',
         mode: 'cellular',
         symmetry: 'quad',
         gridSize: 5,
@@ -1211,12 +1231,21 @@ export function shuffleActiveGenerator(doc: GeometerDocument, seed?: string): vo
       gridSize: isSingle
         ? 1
         : doc.params.sigil.mode === 'cellular'
-        ? rng.int(4, 7)
+        ? rng.int(2, 5)
         : rng.int(2, 5),
-      density: Math.round(rng.range(0.52, 0.88) * 100) / 100,
+      // cellular fills solid quickly, so it shuffles thinner
+      density:
+        Math.round(
+          (doc.params.sigil.mode === 'cellular' ? rng.range(0.45, 0.8) : rng.range(0.52, 0.88)) * 100
+        ) / 100,
       roundness: Math.round(rng.range(0, 1) * 100) / 100,
       gap: rng.next() < 0.45 ? 0 : Math.round(rng.range(0.04, 0.14) * 100) / 100,
       accentTiles: true,
+      vary: doc.params.sigil.mode === 'bauhaus-grid' ? doc.params.sigil.vary : Math.round(rng.range(0.5, 1) * 20) / 20,
+      treatment: rng.pick(['solid', 'solid', 'outline', 'knockout'] as const),
+      // frame shapes container stamps and every knockout block
+      frame: rng.pick(['native', 'native', 'square', 'circle', 'hex'] as const),
+      cellGrid: doc.params.sigil.mode === 'cellular' && rng.next() < 0.45 ? 'hex' : 'square',
     };
   }
 }

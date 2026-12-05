@@ -1451,6 +1451,16 @@ export class GeometerApp {
           : ''
       }
       ${
+        p.mode === 'cellular'
+          ? `
+          <div class="param-top"><span>CELL GRID</span></div>
+          <div class="bench-seg geo-seg-grid c2">
+            <button type="button" class="bench-seg-btn ${p.cellGrid !== 'hex' ? 'active' : ''}" data-sigil-cellgrid="square">SQUARE</button>
+            <button type="button" class="bench-seg-btn ${p.cellGrid === 'hex' ? 'active' : ''}" data-sigil-cellgrid="hex">HEX</button>
+          </div>`
+          : ''
+      }
+      ${
         !isStamp && !isSingle
           ? `
           <div class="param-top"><span>SYMMETRY</span></div>
@@ -1466,6 +1476,27 @@ export class GeometerApp {
       ${!isSingle ? renderSliderHtml({ id: 'sg-dens', label: 'INK DENSITY', value: p.density, min: 0.2, max: 0.95, hardMin: 0.1, hardMax: 1.0, step: 0.02, decimals: 2 }) : ''}
       ${!isSingle || p.singleTile === 'auto' ? renderSliderHtml({ id: 'sg-round', label: isBauhaus ? 'CURVE / ANGLE MIX' : isWave ? 'SINE / SAWTOOTH' : 'ROUNDNESS', value: p.roundness, min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 }) : ''}
       ${!isStamp && !isSingle ? renderSliderHtml({ id: 'sg-gap', label: 'TILE GUTTER', value: p.gap, min: 0, max: 0.35, hardMin: 0, hardMax: 0.6, step: 0.01, decimals: 2 }) : ''}
+      ${!isBauhaus ? renderSliderHtml({ id: 'sg-vary', label: 'VARIETY', value: p.vary, min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.05, decimals: 2 }) : ''}
+      <div class="param-top"><span>TREATMENT</span></div>
+      <div class="bench-seg geo-seg-grid c3">
+        <button type="button" class="bench-seg-btn ${p.treatment === 'solid' ? 'active' : ''}" data-sigil-treat="solid">SOLID</button>
+        <button type="button" class="bench-seg-btn ${p.treatment === 'outline' ? 'active' : ''}" data-sigil-treat="outline">OUTLINE</button>
+        <button type="button" class="bench-seg-btn ${p.treatment === 'knockout' ? 'active' : ''}" data-sigil-treat="knockout">KNOCKOUT</button>
+      </div>
+      ${
+        // FRAME shapes the container stamps, and the knockout block in every mode
+        (isStamp && ['auto', 'astroid', 'striped-disc', 'maze', 'eclipse'].includes(p.stampStyle)) ||
+        p.treatment === 'knockout'
+          ? `
+          <div class="param-top"><span>FRAME</span></div>
+          <div class="bench-seg geo-seg-grid c4">
+            <button type="button" class="bench-seg-btn ${p.frame === 'native' ? 'active' : ''}" data-sigil-frame="native">NATIVE</button>
+            <button type="button" class="bench-seg-btn ${p.frame === 'square' ? 'active' : ''}" data-sigil-frame="square">SQUARE</button>
+            <button type="button" class="bench-seg-btn ${p.frame === 'circle' ? 'active' : ''}" data-sigil-frame="circle">CIRCLE</button>
+            <button type="button" class="bench-seg-btn ${p.frame === 'hex' ? 'active' : ''}" data-sigil-frame="hex">HEX</button>
+          </div>`
+          : ''
+      }
       ${renderToggleHtml('sg-accent', isSingle ? 'SPOT DETAIL ACCENT' : 'SPOT ACCENT TILES', p.accentTiles)}
       ${this.renderPresetStrip('sigil')}
     `;
@@ -1851,6 +1882,30 @@ export class GeometerApp {
           commit();
         });
       });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-frame]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.frame = b.dataset.sigilFrame as typeof p.frame;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-cellgrid]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.cellGrid = b.dataset.sigilCellgrid as typeof p.cellGrid;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-treat]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.treatment = b.dataset.sigilTreat as typeof p.treatment;
+          this.renderAll();
+          commit();
+        });
+      });
+      if (p.mode !== 'bauhaus-grid') {
+        bindSlider(this.inspectorEl, { id: 'sg-vary', min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.05, decimals: 2 }, (v) => { p.vary = v; live(); }, commit);
+      }
       this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-rot]').forEach((b) => {
         b.addEventListener('click', () => {
           p.singleRot = Number(b.dataset.sigilRot);
