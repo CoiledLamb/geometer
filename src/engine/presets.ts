@@ -4,6 +4,7 @@ import type {
   GeneratorId,
   GeometerDocument,
   GlobeParams,
+  ChordsParams,
   GlyphParams,
   MeshParams,
   SigilParams,
@@ -138,6 +139,21 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       gridSize: 1,
       mixModes: false,
       accentCore: true,
+    },
+    chords: {
+      rule: 'all',
+      shape: 'circle',
+      points: 13,
+      step: 2,
+      arc: 360,
+      rotation: 0,
+      weight: 1,
+      hull: true,
+      nodes: false,
+      gridSize: 1,
+      jitter: 0.4,
+      mixRules: false,
+      accent: false,
     },
   };
 }
@@ -1040,6 +1056,28 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
       },
     })
   ),
+  // CHORDS
+  ...(
+    [
+      ['chords-rose', 'MYSTIC ROSE', 'Every pair of 13 points', { rule: 'all', points: 13, hull: true, jitter: 0 }],
+      ['chords-star', 'STAR POLYGON', '{29/12}, a dense star', { rule: 'star', points: 29, step: 12, hull: false, nodes: true, accent: true, jitter: 0 }],
+      ['chords-cardioid', 'CARDIOID', 'Times table ×2 on 120 points', { rule: 'times', points: 120, step: 2, hull: true, accent: true, jitter: 0 }],
+      ['chords-nephroid', 'NEPHROID', 'Times table ×3 on 90 points', { rule: 'times', points: 90, step: 3, hull: false, jitter: 0 }],
+      ['chords-crescent', 'CRESCENT', 'Every pair on a 200° arc', { rule: 'all', points: 16, arc: 200, rotation: 90, hull: false, jitter: 0 }],
+      ['chords-square', 'SQUARE WEAVE', 'Times ×3 on a square', { rule: 'times', shape: 'square', points: 96, step: 3, hull: true, accent: true, jitter: 0 }],
+      ['chords-sheet', 'STRING SHEET', 'Mixed 5×5 set of siblings', { rule: 'all', points: 11, step: 3, gridSize: 5, mixRules: true, jitter: 0.7, hull: true }],
+    ] as Array<[string, string, string, Partial<ChordsParams>]>
+  ).map(
+    ([id, name, sub, over]): GeometerPreset => ({
+      id,
+      generator: 'chords',
+      name,
+      sub,
+      apply: (doc) => {
+        doc.params.chords = { ...createDefaultDrafts().chords, ...over };
+      },
+    })
+  ),
 ];
 
 /** A fresh random seed in geometer's GEO-xxxx shape (the same one SHUFFLE uses). */
@@ -1191,6 +1229,25 @@ export function shuffleActiveGenerator(doc: GeometerDocument, seed?: string): vo
       twist: spine === 'fan' ? rng.int(-110, 140) : rng.int(-150, 180),
       aspectRatio: Math.round(rng.range(0.65, 1.55) * 100) / 100,
       accentLead: true,
+    };
+  } else if (doc.activeGenerator === 'chords') {
+    const c = doc.params.chords;
+    const rule = c.gridSize > 1 && c.mixRules ? c.rule : rng.pick(['all', 'star', 'times'] as const);
+    const shape = rng.pick(['circle', 'circle', 'circle', 'square', 'triangle', 'hex'] as const);
+    // crescents read on a circle; on a polygon a partial outline is just a broken corner
+    const crescent = shape === 'circle' && rng.next() < 0.35;
+    doc.params.chords = {
+      ...c,
+      rule,
+      shape,
+      points: rule === 'all' ? rng.int(5, 18) : rule === 'star' ? rng.int(7, 31) : rng.int(36, 120),
+      step: rule === 'star' ? rng.int(2, 7) : rule === 'times' ? rng.pick([2, 3, 4, 5, 7, 2.5, 3.5]) : c.step,
+      arc: crescent ? rng.int(150, 260) : 360,
+      rotation: crescent ? rng.pick([0, 90, 180, 270]) : 0,
+      jitter: Math.round(rng.range(0.2, 0.8) * 100) / 100,
+      hull: rng.next() < 0.6,
+      nodes: rng.next() < 0.25,
+      accent: rng.next() < 0.4,
     };
   } else if (doc.activeGenerator === 'glyph') {
     const g = doc.params.glyph;

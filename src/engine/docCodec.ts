@@ -82,6 +82,7 @@ export function normalizeGeometerDoc(input: unknown): GeometerDocument | null {
     trail: mergeParams(drafts.trail, rawParams.trail),
     sigil: mergeParams(drafts.sigil, rawParams.sigil),
     glyph: mergeParams(drafts.glyph, rawParams.glyph),
+    chords: mergeParams(drafts.chords, rawParams.chords),
   };
 
   const num = (v: unknown, fallback: number) =>

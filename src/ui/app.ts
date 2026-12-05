@@ -46,6 +46,7 @@ import {
   GENERATOR_LIST,
   GeneratorId,
   GeometerDocument,
+  ChordsParams,
   GlyphParams,
   PlateFrameStyle,
 } from '../types';
@@ -596,7 +597,7 @@ export class GeometerApp {
     if (g === 'signal') return { mode: 'scrub', label: 'DRAG TO SCRUB PHASE · SPACE PAN' };
     if (g === 'vortex') return { mode: 'scrub', label: 'DRAG TO SCRUB TWIST · SPACE PAN' };
     if (g === 'trail') return { mode: 'orbit', label: 'DRAG TWIST / SPREAD · SPACE PAN' };
-    if (g === 'glyph') return { mode: 'scrub', label: 'DRAG TO SCRUB ROTATION · SPACE PAN' };
+    if (g === 'glyph' || g === 'chords') return { mode: 'scrub', label: 'DRAG TO SCRUB ROTATION · SPACE PAN' };
     return { mode: 'none', label: '[R] SHUFFLE SIGIL · SPACE PAN' };
   }
 
@@ -669,6 +670,8 @@ export class GeometerApp {
         origA = this.doc.params.vortex.twist;
       } else if (g === 'glyph') {
         origA = this.doc.params.glyph.twist;
+      } else if (g === 'chords') {
+        origA = this.doc.params.chords.rotation;
       } else if (g === 'trail') {
         origA = this.doc.params.trail.twist;
         origB = this.doc.params.trail.spread;
@@ -717,6 +720,11 @@ export class GeometerApp {
         const next = Math.round(Math.max(-180, Math.min(180, origA + dx * 0.5)) * 2) / 2;
         this.doc.params.glyph.twist = next;
         this.syncSliderInPlace('gl-twist', next, 1);
+        this.renderSvgOnly();
+      } else if (g === 'chords') {
+        const next = Math.round(Math.max(-180, Math.min(180, origA + dx * 0.5)));
+        this.doc.params.chords.rotation = next;
+        this.syncSliderInPlace('ch-rot', next, 0);
         this.renderSvgOnly();
       } else if (g === 'trail') {
         const p = this.doc.params.trail;
@@ -769,7 +777,7 @@ export class GeometerApp {
 
   /** Every hotkey and toolbar action, so they all show up in the mod+K palette and ? legend. */
   private registerCommands(registry: BenchCommandRegistry): void {
-    const cmds: BenchCommand[] = GENERATOR_LIST.map((g, i) => ({
+    const cmds: BenchCommand[] = GENERATOR_LIST.filter((g) => !g.hidden).map((g, i) => ({
       id: `geometer.gen.${g.id}`,
       label: `${g.code} ${g.label}`,
       group: 'GENERATOR',
@@ -807,7 +815,7 @@ export class GeometerApp {
   }
 
   private renderTabs(): void {
-    this.tabsEl.innerHTML = GENERATOR_LIST.map(
+    this.tabsEl.innerHTML = GENERATOR_LIST.filter((g) => !g.hidden || g.id === this.doc.activeGenerator).map(
       (g) => `
         <button
           type="button"
@@ -994,6 +1002,11 @@ export class GeometerApp {
     if (id === 'radar') return this.doc.params.radar.mode.toUpperCase();
     if (id === 'vortex') return this.doc.params.vortex.mode.replace('-', ' ').toUpperCase();
     if (id === 'trail') return this.doc.params.trail.spine.toUpperCase();
+    if (id === 'chords') {
+      const c = this.doc.params.chords;
+      const rule = c.gridSize > 1 && c.mixRules ? 'MIXED' : c.rule === 'all' ? 'ROSE' : c.rule.toUpperCase();
+      return c.gridSize > 1 ? `${rule} ${c.gridSize}×${c.gridSize}` : rule;
+    }
     if (id === 'glyph') {
       const g = this.doc.params.glyph;
       return g.gridSize > 1 ? `${g.mixModes ? 'MIXED' : g.mode.toUpperCase()} ${g.gridSize}×${g.gridSize}` : g.mode.toUpperCase();
@@ -1330,6 +1343,36 @@ export class GeometerApp {
         ${renderSliderHtml({ id: 'tr-ar', label: 'SLICE ASPECT', value: p.aspectRatio, min: 0.35, max: 1.85, hardMin: 0.2, hardMax: 3.0, step: 0.02, decimals: 2 })}
         ${renderToggleHtml('tr-accent', 'SPOT LEAD FACE & SPINE', p.accentLead)}
         ${this.renderPresetStrip('trail')}
+      `;
+    }
+
+    if (id === 'chords') {
+      const p = this.doc.params.chords;
+      const single = Math.round(p.gridSize) === 1;
+      const rules: Array<[ChordsParams['rule'], string]> = [['all', 'ALL PAIRS'], ['star', 'STAR'], ['times', 'TIMES']];
+      return `
+        <div class="bench-seg geo-seg-grid">
+          ${rules.map(([r, label]) => `<button type="button" class="bench-seg-btn ${p.rule === r ? 'active' : ''}" data-chords-rule="${r}">${label}</button>`).join('')}
+        </div>
+        <div class="param-top"><span>SHAPE</span></div>
+        <div class="bench-seg geo-seg-grid c4">
+          ${(['circle', 'square', 'triangle', 'hex'] as const).map((sh) => `<button type="button" class="bench-seg-btn ${p.shape === sh ? 'active' : ''}" data-chords-shape="${sh}">${sh === 'triangle' ? 'TRI' : sh.toUpperCase()}</button>`).join('')}
+        </div>
+        ${renderSliderHtml({ id: 'ch-points', label: 'POINTS', value: p.points, min: 3, max: p.rule === 'all' ? 30 : 160, hardMin: 3, hardMax: p.rule === 'all' ? 30 : 240, step: 1 })}
+        ${p.rule !== 'all' ? renderSliderHtml({ id: 'ch-step', label: p.rule === 'star' ? 'SKIP' : 'MULTIPLIER', value: p.step, min: p.rule === 'star' ? 1 : 1.5, max: p.rule === 'star' ? 20 : 12, hardMin: 1, hardMax: 60, step: p.rule === 'star' ? 1 : 0.5, decimals: p.rule === 'star' ? 0 : 1 }) : ''}
+        ${renderSliderHtml({ id: 'ch-arc', label: 'ARC (360 = FULL CIRCLE)', value: p.arc, min: 60, max: 360, hardMin: 30, hardMax: 360, step: 5, unit: '°' })}
+        ${renderSliderHtml({ id: 'ch-rot', label: 'ROTATION', value: p.rotation, min: -180, max: 180, hardMin: -360, hardMax: 360, step: 1, unit: '°' })}
+        ${renderSliderHtml({ id: 'ch-weight', label: 'LINE WEIGHT', value: p.weight, min: 0.3, max: 4, hardMin: 0.2, hardMax: 8, step: 0.1, decimals: 1 })}
+        ${renderSliderHtml({ id: 'ch-jitter', label: 'VARIETY (SEED)', value: p.jitter, min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 })}
+        ${renderSliderHtml({ id: 'ch-grid', label: 'SHEET (N×N)', value: p.gridSize, min: 1, max: 6, hardMin: 1, hardMax: 6, step: 1 })}
+        <label class="toggle-row ${single ? 'is-disabled' : ''}" title="${single ? 'Needs a sheet of 2×2 or more' : 'Each cell picks its own rule'}">
+          <span>MIX RULES</span>
+          <input type="checkbox" id="chk-ch-mix" ${p.mixRules ? 'checked' : ''} ${single ? 'disabled' : ''}/>
+        </label>
+        ${renderToggleHtml('ch-hull', 'OUTER RING', p.hull)}
+        ${renderToggleHtml('ch-nodes', 'NODES', p.nodes)}
+        ${renderToggleHtml('ch-accent', 'SPOT RING & NODES', p.accent)}
+        ${this.renderPresetStrip('chords')}
       `;
     }
 
@@ -1845,6 +1888,43 @@ export class GeometerApp {
       }, commit);
       this.bindCheck('gl-mix', (c) => { p.mixModes = c; live(); commit(); });
       this.bindCheck('gl-accent', (c) => { p.accentCore = c; live(); commit(); });
+    } else if (id === 'chords') {
+      const p = this.doc.params.chords;
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-chords-rule]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.rule = b.dataset.chordsRule as typeof p.rule;
+          // each rule reads as itself at different counts: a rose clogs past ~20 points, a times table needs ~100
+          if (p.rule === 'all') p.points = Math.min(p.points, 18);
+          if (p.rule === 'star') { p.points = Math.min(Math.max(p.points, 7), 41); p.step = Math.max(2, Math.round(p.step)); }
+          if (p.rule === 'times' && p.points < 48) p.points = 96;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-chords-shape]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          p.shape = btn.dataset.chordsShape as typeof p.shape;
+          this.renderAll();
+          commit();
+        });
+      });
+      const ptsMax = p.rule === 'all' ? 30 : 240;
+      bindSlider(this.inspectorEl, { id: 'ch-points', min: 3, max: p.rule === 'all' ? 30 : 160, hardMin: 3, hardMax: ptsMax, step: 1 }, (v) => { p.points = Math.round(v); live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'ch-step', min: p.rule === 'star' ? 1 : 1.5, max: p.rule === 'star' ? 20 : 12, hardMin: 1, hardMax: 60, step: p.rule === 'star' ? 1 : 0.5, decimals: p.rule === 'star' ? 0 : 1 }, (v) => { p.step = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'ch-arc', min: 60, max: 360, hardMin: 30, hardMax: 360, step: 5 }, (v) => { p.arc = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'ch-rot', min: -180, max: 180, hardMin: -360, hardMax: 360, step: 1 }, (v) => { p.rotation = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'ch-weight', min: 0.3, max: 4, hardMin: 0.2, hardMax: 8, step: 0.1, decimals: 1 }, (v) => { p.weight = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'ch-jitter', min: 0, max: 1, hardMin: 0, hardMax: 1, step: 0.02, decimals: 2 }, (v) => { p.jitter = v; live(); }, commit);
+      bindSlider(this.inspectorEl, { id: 'ch-grid', min: 1, max: 6, hardMin: 1, hardMax: 6, step: 1 }, (v) => {
+        const wasSingle = Math.round(p.gridSize) === 1;
+        p.gridSize = Math.round(v);
+        if (wasSingle !== (p.gridSize === 1)) this.renderAll();
+        else live();
+      }, commit);
+      this.bindCheck('ch-mix', (c) => { p.mixRules = c; live(); commit(); });
+      this.bindCheck('ch-hull', (c) => { p.hull = c; live(); commit(); });
+      this.bindCheck('ch-nodes', (c) => { p.nodes = c; live(); commit(); });
+      this.bindCheck('ch-accent', (c) => { p.accent = c; live(); commit(); });
     } else {
       const p = this.doc.params.sigil;
       this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-mode]').forEach((b) => {
