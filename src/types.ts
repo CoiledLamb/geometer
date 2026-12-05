@@ -10,7 +10,8 @@ export type GeneratorId =
   | 'vortex'
   | 'trail'
   | 'sigil'
-  | 'glyph';
+  | 'glyph'
+  | 'chords';
 
 export type AspectPresetId = Exclude<BenchFormatId, 'custom'> | '3:4';
 
@@ -183,6 +184,30 @@ export interface GlyphParams {
   accentCore: boolean;
 }
 
+export interface ChordsParams {
+  /** ALL joins every pair of points, STAR joins each point to the one k steps on, TIMES joins i to k·i. */
+  rule: 'all' | 'star' | 'times';
+  /** The outline the points sit on. Polygons spread points evenly along their perimeter. */
+  shape: 'circle' | 'square' | 'triangle' | 'hex';
+  points: number;
+  /** STAR: how many points to skip. TIMES: the multiplier (halves allowed). */
+  step: number;
+  /** Degrees of the outline the points sit on (a share of the perimeter for polygons). Under 360, chords bunch into crescents. */
+  arc: number;
+  rotation: number;
+  /** Line weight, as a multiple of the plate's stroke width. */
+  weight: number;
+  hull: boolean;
+  nodes: boolean;
+  /** 1 = a single figure; 2–6 = a sheet of seeded siblings. */
+  gridSize: number;
+  /** How far the seed moves points, step, arc and turn (and how far sheet cells wander). */
+  jitter: number;
+  /** In a sheet, cells may use any rule. */
+  mixRules: boolean;
+  accent: boolean;
+}
+
 export interface GeneratorDraftMap {
   globe: GlobeParams;
   tunnel: TunnelParams;
@@ -193,6 +218,7 @@ export interface GeneratorDraftMap {
   trail: TrailParams;
   sigil: SigilParams;
   glyph: GlyphParams;
+  chords: ChordsParams;
 }
 
 export interface GeometerDocument {
@@ -259,6 +285,8 @@ export interface GeneratorMeta {
   code: string;
   label: string;
   summary: string;
+  /** Retired generators: no tab or hotkey unless a loaded recipe is using one. */
+  hidden?: boolean;
 }
 
 export const GENERATOR_LIST: GeneratorMeta[] = [
@@ -266,9 +294,11 @@ export const GENERATOR_LIST: GeneratorMeta[] = [
   { id: 'tunnel', code: '02', label: 'TUNNEL', summary: 'Curved vaults, wormholes, monolith planes & gravity wells' },
   { id: 'mesh', code: '03', label: 'MESH', summary: 'Terrain grids, organic blobs, geodesics & toroids' },
   { id: 'signal', code: '04', label: 'SIGNAL', summary: 'Oscilloscopes, vector flowfields, logic analyzers & spectra' },
-  { id: 'radar', code: '05', label: 'RADAR', summary: 'Harmonic dials, astrolabes, Fresnel zone plates & reticles' },
+  { id: 'chords', code: '05', label: 'CHORDS', summary: 'String art: mystic roses, star polygons, times tables & crescents' },
   { id: 'vortex', code: '06', label: 'VORTEX', summary: 'Op-art spirals, rosettes, knots & emblems' },
   { id: 'trail', code: '07', label: 'TRAIL', summary: 'Stacked slice extrusions & spine-blend ribbons' },
   { id: 'sigil', code: '08', label: 'SIGIL', summary: 'Swiss/Bauhaus modular marks & cellular pixel badges' },
   { id: 'glyph', code: '09', label: 'GLYPH', summary: 'Sparkles, stars, bursts, asterisks, petals & icon sheets' },
+  // retired: CHORDS took its slot. kept so old recipes still open and render; its tab shows only while it's active
+  { id: 'radar', code: 'R', label: 'RADAR', summary: 'Harmonic dials, astrolabes, Fresnel zone plates & reticles', hidden: true },
 ];
