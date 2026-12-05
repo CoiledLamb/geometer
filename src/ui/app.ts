@@ -1451,6 +1451,16 @@ export class GeometerApp {
           : ''
       }
       ${
+        p.mode === 'cellular'
+          ? `
+          <div class="param-top"><span>CELL GRID</span></div>
+          <div class="bench-seg geo-seg-grid c2">
+            <button type="button" class="bench-seg-btn ${p.cellGrid !== 'hex' ? 'active' : ''}" data-sigil-cellgrid="square">SQUARE</button>
+            <button type="button" class="bench-seg-btn ${p.cellGrid === 'hex' ? 'active' : ''}" data-sigil-cellgrid="hex">HEX</button>
+          </div>`
+          : ''
+      }
+      ${
         !isStamp && !isSingle
           ? `
           <div class="param-top"><span>SYMMETRY</span></div>
@@ -1875,6 +1885,13 @@ export class GeometerApp {
       this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-frame]').forEach((b) => {
         b.addEventListener('click', () => {
           p.frame = b.dataset.sigilFrame as typeof p.frame;
+          this.renderAll();
+          commit();
+        });
+      });
+      this.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-sigil-cellgrid]').forEach((b) => {
+        b.addEventListener('click', () => {
+          p.cellGrid = b.dataset.sigilCellgrid as typeof p.cellGrid;
           this.renderAll();
           commit();
         });

@@ -124,6 +124,7 @@ export function createDefaultDrafts(): GeneratorDraftMap {
       vary: 0,
       treatment: 'solid',
       frame: 'native',
+      cellGrid: 'square',
     },
     glyph: {
       mode: 'sparkle',
@@ -938,6 +939,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         vary: 0,
         treatment: 'solid',
         frame: 'native',
+        cellGrid: 'square',
         mode: 'bauhaus-grid',
         symmetry: 'quad',
         gridSize: 3,
@@ -959,6 +961,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         vary: 0,
         treatment: 'solid',
         frame: 'native',
+        cellGrid: 'square',
         mode: 'negative-stamp',
         stampStyle: 'auto',
         symmetry: 'quad',
@@ -981,6 +984,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         vary: 0,
         treatment: 'solid',
         frame: 'native',
+        cellGrid: 'square',
         mode: 'wave-block',
         waveStyle: 'auto',
         symmetry: 'mirror-x',
@@ -1003,6 +1007,7 @@ export const GEOMETER_PRESETS: GeometerPreset[] = [
         vary: 0,
         treatment: 'solid',
         frame: 'native',
+        cellGrid: 'square',
         mode: 'cellular',
         symmetry: 'quad',
         gridSize: 5,
@@ -1240,6 +1245,7 @@ export function shuffleActiveGenerator(doc: GeometerDocument, seed?: string): vo
       treatment: rng.pick(['solid', 'solid', 'outline', 'knockout'] as const),
       // frame shapes container stamps and every knockout block
       frame: rng.pick(['native', 'native', 'square', 'circle', 'hex'] as const),
+      cellGrid: doc.params.sigil.mode === 'cellular' && rng.next() < 0.45 ? 'hex' : 'square',
     };
   }
 }

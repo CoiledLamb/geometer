@@ -795,8 +795,12 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
     return { defs, grid, primary, accent, reticle, metaLabel: subNames[sub] };
   }
 
+  if (params.cellGrid === 'hex') {
+    return drawHexCellular(params, ctx, { rng, noise, v, vrng, boxSize, density, roundness });
+  }
+
   // CELLULAR / STEPPED PIXEL STAMPS & TOTEMS (087, 095, 097, 099, 108, 117 + Yellow #4 R1C5, R5C5)
-  const n = Math.max(5, Math.min(19, Math.round(params.gridSize * 2 + 1)));
+  const n =Math.max(5, Math.min(19, Math.round(params.gridSize * 2 + 1)));
   const gapPx = Math.max(0, params.gap * (boxSize / n) * 0.25);
   const cellS = (boxSize - gapPx * (n - 1)) / n;
   const rxCell = cellS * 0.5 * roundness;
@@ -902,5 +906,124 @@ function drawSigil(params: SigilParams, ctx: GeneratorContext): GeneratedLayers 
     accent,
     reticle,
     metaLabel: `CELLULAR ${n}×${n} ${params.symmetry.toUpperCase()}`,
+  };
+}
+
+interface HexCellularDeps {
+  rng: PRNG;
+  noise: Noise2D;
+  v: (p?: number) => boolean;
+  vrng: PRNG;
+  boxSize: number;
+  density: number;
+  roundness: number;
+}
+
+/** Pointy-top hexagon of circumradius rr; roundness cuts each corner into a curve. */
+function hexCellPath(x: number, y: number, rr: number, roundness: number): string {
+  const pts: Vec2[] = [];
+  for (let k = 0; k < 6; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 3;
+    pts.push({ x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr });
+  }
+  const t = clamp(roundness, 0, 1) * 0.5;
+  if (t < 0.01) return polylineToD(pts, true);
+  let d = '';
+  for (let k = 0; k < 6; k++) {
+    const p = pts[k];
+    const prev = pts[(k + 5) % 6];
+    const next = pts[(k + 1) % 6];
+    const ax = p.x + (prev.x - p.x) * t;
+    const ay = p.y + (prev.y - p.y) * t;
+    const bx = p.x + (next.x - p.x) * t;
+    const by = p.y + (next.y - p.y) * t;
+    d += `${k === 0 ? 'M' : 'L'}${f(ax)} ${f(ay)}Q${f(p.x)} ${f(p.y)} ${f(bx)} ${f(by)}`;
+  }
+  return `${d}Z`;
+}
+
+/**
+ * CELLULAR on a honeycomb. Cells sit on an axial hex lattice inside a hexagon of radius R.
+ * Symmetry is exact: each cell samples the noise at the canonical member of its symmetry
+ * orbit (integer lattice maths, no float folding). ROTATE is six-fold here, the lattice's own.
+ */
+function drawHexCellular(params: SigilParams, ctx: GeneratorContext, deps: HexCellularDeps): GeneratedLayers {
+  const { cx, cy, strokeWidth: sw, colors } = ctx;
+  const { rng, noise, v, vrng, boxSize, density, roundness } = deps;
+  const primary: string[] = [];
+  const accent: string[] = [];
+  const R = Math.max(2, Math.min(9, Math.round(params.gridSize)));
+  const offX = rng.range(-12, 12);
+  const offY = rng.range(-12, 12);
+  const thresh = lerp(0.74, 0.24, density);
+  const freq = 2.4 * (v() ? vrng.range(0.6, 1.6) : 1);
+  const SQ3 = Math.sqrt(3);
+  const s = Math.min(boxSize / ((2 * R + 1) * SQ3), boxSize / (3 * R + 2));
+  const half = boxSize * 0.5;
+
+  type QR = [number, number];
+  const mx = ([q, r]: QR): QR => [-q - r, r];
+  const my = ([q, r]: QR): QR => [q + r, -r];
+  const rot = ([q, r]: QR): QR => [-r, q + r];
+  const orbit = (p: QR): QR[] => {
+    if (params.symmetry === 'mirror-x') return [p, mx(p)];
+    if (params.symmetry === 'quad') return [p, mx(p), my(p), mx(my(p))];
+    if (params.symmetry === 'rotational') {
+      const out: QR[] = [p];
+      for (let k = 0; k < 5; k++) out.push(rot(out[out.length - 1]));
+      return out;
+    }
+    return [p];
+  };
+  const canon = (p: QR): QR =>
+    orbit(p).reduce((a, b) => (b[0] < a[0] || (b[0] === a[0] && b[1] < a[1]) ? b : a));
+  const isOn = (q: number, r: number): boolean => {
+    if (q === 0 && r === 0) return true; // the centre anchors every stamp
+    const [cq, cr] = canon([q, r]);
+    const nx = (SQ3 * (cq + cr / 2) * s) / half;
+    const ny = (1.5 * cr * s) / half;
+    const val = 0.5 + 0.5 * noise.fbm(nx * freq + offX, ny * freq + offY, 2) - Math.hypot(nx, ny) * 0.34;
+    return val > thresh;
+  };
+
+  // with variety, whole rings turn into dots or small hexes, and the spot cells pick a pattern
+  type HexShape = 'native' | 'dot' | 'small';
+  const ringShape: HexShape[] = [];
+  const shapeRings = v(0.8);
+  for (let d = 0; d <= R; d++) {
+    ringShape.push(shapeRings && vrng.next() < 0.5 ? vrng.pick(['dot', 'small'] as const) : 'native');
+  }
+  const spotRing = v(0.7) ? vrng.int(1, R) : -1;
+
+  const outlineInset = params.treatment === 'outline' ? Math.max(sw * 1.5, boxSize * 0.011) * 1.6 : 0;
+  const rr = Math.max(s * 0.2, s * (1 - clamp(params.gap, 0, 0.6) * 0.5) - outlineInset);
+
+  for (let r = -R; r <= R; r++) {
+    for (let q = -R; q <= R; q++) {
+      if (Math.abs(q + r) > R) continue;
+      if (!isOn(q, r)) continue;
+      const ring = (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
+      const x = cx + SQ3 * (q + r / 2) * s;
+      const y = cy + 1.5 * r * s;
+      const onAxis = q === 0 || r === 0 || q + r === 0;
+      const isSpot =
+        params.accentTiles && (spotRing >= 0 ? ring === spotRing && onAxis : onAxis && ring > 0 && ring % 3 === 0);
+      const col = isSpot ? colors.spot : colors.ink;
+      const shape = ringShape[ring] ?? 'native';
+      const el =
+        shape === 'dot'
+          ? `<circle cx="${f(x)}" cy="${f(y)}" r="${f(rr * 0.8)}" fill="${col}"/>`
+          : `<path d="${hexCellPath(x, y, shape === 'small' ? rr * 0.62 : rr, roundness)}" fill="${col}"/>`;
+      (isSpot ? accent : primary).push(el);
+    }
+  }
+
+  return {
+    defs: [],
+    grid: [],
+    primary,
+    accent,
+    reticle: [],
+    metaLabel: `CELLULAR HEX R${R} ${params.symmetry.toUpperCase()}`,
   };
 }

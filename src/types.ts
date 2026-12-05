@@ -160,6 +160,8 @@ export interface SigilParams {
   treatment: 'solid' | 'outline' | 'knockout';
   /** Outer silhouette for the stamps that have one; 'native' keeps each stamp's own. */
   frame: 'native' | 'square' | 'circle' | 'hex';
+  /** CELLULAR lattice: square cells (rounded toward circles) or a honeycomb of hex cells. */
+  cellGrid: 'square' | 'hex';
 }
 
 export interface GlyphParams {
